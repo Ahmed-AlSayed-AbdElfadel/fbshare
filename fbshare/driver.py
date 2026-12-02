@@ -1,0 +1,460 @@
+"""The share loop. Program = hands + timing + safety. Vision = 'where is X' and 'what does it say'.
+Backends (screen/mouse/keyboard/vision/clock) are injected so the whole flow runs against a simulator in tests."""
+import random
+import re
+import time
+from datetime import datetime
+
+from .db import norm_name
+from .captions import make_caption
+from .human import map_norm, click_jitter
+from .schedule import lognormal_gap, skewed_break
+from .vision import VisionUnavailable
+
+
+# ---- read tasks (screenshot text reads; clicks are NOT vision-located any more). Arabic UI labels in quotes.
+T_MENU_OR_PICKER = ("Is a share MENU or the group PICKER visible? The picker is the screen titled \"مشاركة مع\" with a search field \"بحث\" and checkboxes. "
+                    "Put exactly 'menu' if a small menu of share options is shown, 'picker' if the group picker is shown, otherwise 'none'.")
+T_PICKER = "Is the group PICKER visible (title \"مشاركة مع\", search field \"بحث\")? Put exactly 'picker' if yes, otherwise 'none'."
+T_FIRST_RESULT = ("Read the title of the FIRST group row in the list under the search field \"بحث\". Put only that title in text, exactly as written, "
+                  "including a trailing '...' if it is cut off. Do NOT read the text typed in the search field.")
+T_NEXT = ("Look at the bottom button \"التالي\". Put exactly 'enabled' if it is blue/active, 'disabled' if it is grey, 'absent' if there is no such button.")
+T_PREVIEW = ("Is the final share preview visible: a screen with a blue \"نشر\" button, the posting name and the group name? Put exactly 'preview' if yes, otherwise 'none'. "
+             "A screen with a \"التالي\" button is NOT the preview.")
+T_DEST = ("Read the name of the GROUP the post will be published in, shown in the preview header (under it it says \"مجموعة عامة\" or \"مجموعة خاصة\"). "
+          "Put only the name in text, exactly as written, including a trailing '...' if cut off. Not the typed search text.")
+T_WHO = ("Read the name of the profile or page that is POSTING: the name shown next to the avatar in the preview, NOT the group. Put only that name in text.")
+T_FINAL = ("FINAL CHECK. found=true ONLY if a blue button labelled \"نشر\" (Post) is visible; found=false if the blue button says \"التالي\" or anything else. "
+           "In text put: GROUP NAME || POSTING NAME (the group the post goes to, a trailing '...' if cut off, then two vertical bars, then the name of the profile/page posting).")
+
+
+class StopRun(Exception):
+    """Whole run stops (login, block, checkpoint, vision down, lock for too long)."""
+    def __init__(self, reason, cooldown_hours=0):
+        super().__init__(reason)
+        self.reason, self.cooldown_hours = reason, cooldown_hours
+
+
+class SkipGroup(Exception):
+    def __init__(self, status, note=""):
+        super().__init__(note)
+        self.status, self.note = status, note
+
+
+class Driver:
+    def __init__(self, db, settings, backend, vision, monitor, rng=None, clock=time.time, sleep=time.sleep,
+                 captions=None, post_urls=None, local_hour=None, page_names=None, calib=None):
+        self.db, self.s, self.b, self.v, self.mon = db, settings, backend, vision, monitor
+        self.rng = rng or random.Random()
+        self.clock, self.sleep = clock, sleep
+        self.captions = captions or {}      # page -> list of phrasings
+        self.post_urls = post_urls or {}    # page -> url of today's post to share
+        self.page_names = page_names or {}  # page -> Facebook identity name the share must be made AS (empty = personal account mode)
+        self.calib = calib
+        self.snap_n = 0
+        self.cur_group = ""
+        self.identity_page = None           # page whose identity the browser is believed to be using now
+        self.identity_fails = 0
+        self.params = None
+        self.session_id = ""
+        self.last_share_end = 0.0
+        self.hard_end = None                # epoch seconds: never start a group after this
+        self.stop_reason = None
+        self.window_end = None              # epoch seconds: the current window's end (breaks/waits never cross it)
+
+    # ------------------------------------------------------------------ helpers
+    def day(self):
+        return datetime.fromtimestamp(self.clock()).strftime("%Y-%m-%d")
+
+    def wait_unlocked(self, max_wait=900):
+        waited = 0
+        while self.b.is_locked():
+            self.sleep(5)
+            waited += 5
+            if waited > max_wait:
+                raise StopRun("screen locked too long")
+        return waited > 0   # True if we were locked: caller must re-screenshot
+
+    def rect(self):
+        """Chrome window rectangle. If Chrome is not the active window, wait a little, then stop the run (never click elsewhere)."""
+        for _ in range(4):
+            try:
+                return self.b.window_rect()
+            except RuntimeError:
+                self.sleep(self.rng.uniform(3, 6))
+        raise StopRun("Chrome is not the active window")
+
+    def see(self, task, failure_tag=None):
+        """Screenshot -> vision. Returns (result, scale, offset, rect). Handles the page_state gates."""
+        for _ in range(3):                       # the window must hold still around the screenshot (T18)
+            self.wait_unlocked()
+            before = self.rect()
+            jpeg, scale, off, size = self.b.screenshot()
+            rect = self.rect()
+            if rect == before:
+                break
+            self.sleep(self.rng.uniform(0.8, 2.0))
+        else:
+            raise SkipGroup("failed", "browser window keeps moving")
+        try:
+            res = self.v.ask(jpeg, task)
+        except VisionUnavailable as e:
+            raise StopRun(f"vision unavailable: {e}")
+        st = res.get("page_state", "normal")
+        self.mon.decision_shot(jpeg, task[:20], failure=bool(failure_tag) or st != "normal" or not res.get("found", True) and "Read" not in task[:5],
+                               has_banner=bool(res.get("banner")))
+        if st in ("login", "session_expired"):
+            raise StopRun("login page / session expired")
+        if st in ("blocked", "checkpoint"):
+            raise StopRun(f"facebook {st}", cooldown_hours=self.s.cooldown_hours_on_block)
+        return res, scale, off, rect, size
+
+    last_rect = None
+
+    def locate(self, task):
+        """Find an element; retry once with a fresh screenshot (low confidence / window moved). Never clicks blind."""
+        for attempt in (1, 2):
+            res, scale, off, rect, size = self.see(task)
+            if res.get("page_state") == "rules_popup":
+                raise SkipGroup("skipped_rules", "rules/questions popup")
+            if res.get("found") and res.get("confidence", 0) >= self.s.vision_min_confidence:
+                # the window must not have moved between the screenshot and the click (T18)
+                if self.rect() != rect:
+                    self.sleep(self.rng.uniform(0.8, 2.0))
+                    continue
+                x, y = map_norm(res["x"], res["y"], size, scale, off)
+                self.last_rect = rect
+                jx, jy = click_jitter(res, size, scale, self.rng)      # never the exact same pixel twice
+                x += jx
+                y += jy
+                return x, y, res
+            self.sleep(self.rng.uniform(1.0, 2.5))
+        raise SkipGroup("failed", f"not found / low confidence: {task[:40]}")
+
+    def click(self, task):
+        x, y, res = self.locate(task)
+        self.b.move_click(x, y, self.params)
+        self.sleep(self.rng.uniform(0.6, 1.6))
+        return res
+
+    def read(self, task):
+        res = self.see(task)[0]
+        if res.get("page_state") == "rules_popup":
+            raise SkipGroup("skipped_rules", "rules/questions popup")
+        return res
+
+    def esc(self, n=2):
+        for _ in range(n):
+            self.b.key("escape")
+            self.sleep(self.rng.uniform(0.4, 1.0))
+
+    # ------------------------------------------------------------------ calibrated clicks
+    def need_calib(self):
+        if self.calib is None:
+            raise StopRun("not calibrated: run  python -m fbshare.main calibrate  first")
+        try:
+            self.calib.check_window(self.rect())
+        except ValueError as e:
+            raise StopRun(str(e))
+
+    def snap(self, step):
+        """Dry run only: save a full screenshot after each step for Ahmed's review."""
+        if not self.s.dry_run or not hasattr(self.b, "save_step_shot"):
+            return
+        self.snap_n += 1
+        try:
+            self.b.save_step_shot(f"{self.s.dryrun_dir}/{self.day()}/{self.cur_group}_{self.snap_n:02d}_{step}.jpg")
+        except Exception:
+            pass
+
+    def screen_changed(self, name, step):
+        try:
+            jpeg = self.b.screenshot()[0]
+            self.mon.decision_shot(jpeg, f"screen_changed_{name}", failure=True)
+        except Exception:
+            pass
+        self.mon.log(event="screen_changed", point=name, step=step)
+        raise StopRun(f"screen changed before '{step}': stopped without clicking, screenshot saved in logs/shots")
+
+    def pclick(self, name, step, before_click=None, expect_rect=None):
+        """Click a random point inside the calibrated box. BEFORE the click: Chrome in front, window size as calibrated,
+        window still, and the box still looks like it did at calibration. Any difference stops the whole run."""
+        self.need_calib()
+        self.wait_unlocked()
+        rect = self.rect()
+        if expect_rect is not None and rect != expect_rect:
+            raise SkipGroup("failed", "window moved before click")
+        bx, by, bw, bh = self.calib.box(name)
+        if self.calib.check_pixels(name):
+            sig = self.b.region_signature(rect[0] + bx, rect[1] + by, bw, bh)
+            if self.calib.sig_diff(name, sig) > self.s.sig_tolerance:
+                self.screen_changed(name, step)
+        if self.rect() != rect:
+            raise SkipGroup("failed", "window moved before click")
+        ox, oy = self.calib.pick(name, self.rng)
+        if before_click:
+            before_click()
+        self.b.move_click(rect[0] + ox, rect[1] + oy, self.params)
+        self.sleep(self.rng.uniform(0.6, 1.6))
+        self.snap(step)
+
+    def names_match(self, shown, g):
+        """Exact (normalized) equality. A name cut off with a visible '...' is accepted only when the visible part is
+        >= 10 characters AND is a prefix of exactly ONE group in this page's list (the planned one). No ellipsis = exact only."""
+        shown = (shown or "").strip()
+        for el in ("\u2026", "..."):
+            if shown.endswith(el):
+                pre = norm_name(shown[:-len(el)])
+                if len(pre) < 10 or not g["name_norm"].startswith(pre):
+                    return False
+                return self.db.count_prefix(g["page_id"], pre) == 1
+        return norm_name(shown) == g["name_norm"]
+
+    # ------------------------------------------------------------------ identity (act as the Page)
+    def ensure_identity(self, page):
+        """Make the browser act as the Page (not the personal profile). Never trusts its own click: the share dialog
+        re-reads the posting identity before every Post (guard 3). Skipped when no page name is configured."""
+        want = self.page_names.get(page)
+        if not want or self.identity_page == page:
+            return
+        self.click("the profile picture / account menu button at the top right corner of Facebook")
+        self.sleep(self.rng.uniform(1.0, 2.0))
+        cur = self.read("Read the name of the profile or page that is currently active, shown at the top of the open account menu. Put only the name in text.")
+        if norm_name(cur.get("text")) != norm_name(want):
+            self.click(f"the row for the profile or page named exactly: {want} (in the account menu's list of profiles; use 'See all profiles' first if it is not visible)")
+            self.sleep(self.rng.uniform(4.0, 8.0))          # Facebook reloads as the other identity
+        else:
+            self.esc(1)
+        self.identity_page = page
+
+    # ------------------------------------------------------------------ one group
+    def share_one(self, page, post_id, gid):
+        g = self.db.group(gid)
+        day = self.day()
+        now = self.clock()
+        base = dict(page=page, post=post_id, group=gid, key=self.post_urls.get(page, ""))
+        self.cur_group = gid
+        self.snap_n = 0
+        # ---- pre-checks (the DB re-checks every rule right before the share, T8/T17)
+        if g is None or g["page_id"] != page:
+            return self._skip(base, "skipped", "group not in this page's list")
+        if g["status"] != "active":
+            return self._skip(base, "skipped", f"group status {g['status']}")
+        if self.db.already_shared_today(gid, page, day):
+            return self._skip(base, "skipped", "already shared today")
+        if self.db.post_already_shared(gid, page, self.post_urls.get(page, ""), post_id):
+            return self._skip(base, "skipped", "this post was already shared to this group")
+        if g["last_posted_at"] and now - g["last_posted_at"] < (self.s.cycle_days * 86400 - 3600):
+            return self._skip(base, "skipped", "inside the rotation window")
+        if self.db.get_meta(f"dead:{post_id}") == "1":
+            return self._skip(base, "skipped", "source post deleted")
+        while self.db.shares_last_hour(self.clock()) >= self.s.max_shares_per_hour:
+            self.sleep(self.rng.uniform(300, 600))   # hourly cap: back off until under it
+            if self.hard_end and self.clock() > self.hard_end:
+                raise StopRun("end of day cutoff reached")
+            if self.window_end and self.clock() > self.window_end:
+                return self._skip(base, "skipped", "window ended while waiting for the hourly cap")
+        # human pace: never faster than min gap, random log-normal gap otherwise
+        gap = max(self.s.min_gap_seconds, lognormal_gap(self.rng, *self.s.share_gap_range, centre=self.params["share_gap_s"]))
+        elapsed = self.clock() - self.last_share_end
+        if elapsed < gap:
+            self.sleep(gap - elapsed)
+        if self.hard_end and self.clock() > self.hard_end:
+            raise StopRun("end of day cutoff reached")   # no half-finished group is ever started (T20)
+
+        sid = None
+        try:
+            self.need_calib()
+            self.b.navigate(self.post_urls.get(page, ""))
+            self.sleep(self.rng.uniform(2.5, 5.0))
+            if self.page_names.get(page) and self.identity_page != page:
+                try:
+                    self.ensure_identity(page)
+                except SkipGroup:
+                    self.identity_fails += 1                # could not even open/read/switch the menu: never limp on
+                    if self.identity_fails >= 2:
+                        raise StopRun("could not switch to the Page identity (twice)")
+                    raise
+                self.b.navigate(self.post_urls.get(page, ""))
+                self.sleep(self.rng.uniform(2.5, 5.0))
+            res = self.read("Is the post to share visible? Put 'deleted' in text if the page says the post is unavailable or deleted.")
+            if "deleted" in (res.get("text") or "").lower() or "unavailable" in (res.get("text") or "").lower():
+                self.db.set_meta(f"dead:{post_id}", "1")
+                raise SkipGroup("skipped", "source post deleted")
+            try:
+                caption, chash = make_caption(self.db, day, self.captions.get(page) or ["مشاركة"], self.rng)
+            except RuntimeError:
+                raise SkipGroup("failed", "not enough caption variants to stay unique today")
+            self.pclick("share", "share_button")
+            where = self.read(T_MENU_OR_PICKER).get("text", "").strip().lower()
+            if where.startswith("menu"):
+                if not self.calib.has("menu_group"):
+                    raise StopRun("a share menu appeared but 'menu_group' was not calibrated: run calibrate again")
+                self.pclick("menu_group", "menu_group")
+                if not self.read(T_PICKER).get("text", "").strip().lower().startswith("picker"):
+                    raise SkipGroup("failed", "group picker did not open after the menu click")
+            elif not where.startswith("picker"):
+                raise SkipGroup("failed", "neither a share menu nor the group picker is visible")
+            self.pclick("search", "search_box")
+            self.b.type_text(g["name"], self.params)       # full name: with a fixed first-result click a partial name only adds wrong rows
+            self.sleep(self.rng.uniform(1.5, 3.0))
+            first = self.read(T_FIRST_RESULT).get("text", "")
+            if not self.names_match(first, g):
+                self.esc(3)
+                raise SkipGroup("failed", "first search result is not the planned group (read: %s)" % first[:40])
+            self.pclick("result1", "first_result")
+            if self.calib.has("next"):
+                nxt = self.read(T_NEXT).get("text", "").strip().lower()
+                if nxt != "enabled":                       # grey / missing: never clicked
+                    self.esc(3)
+                    raise SkipGroup("failed", "the التالي button is not active (read: %s)" % nxt[:20])
+                self.pclick("next", "next_button")
+            if not self.read(T_PREVIEW).get("text", "").strip().lower().startswith("preview"):
+                self.esc(3)
+                raise SkipGroup("failed", "the preview screen with نشر did not open")
+            self.pclick("caption", "caption_box")
+            self.b.type_text(caption, self.params)
+            self.snap("caption_typed")
+            # ---- guard 1: destination shown on the preview must be the planned group
+            shown = self.read(T_DEST)
+            if not self.names_match(shown.get("text"), g):
+                self.esc(3)
+                raise SkipGroup("failed", "guard mismatch: preview shows a different group")
+            # ---- guard 2: the preview must say the share is made AS the Page
+            if self.page_names.get(page):
+                who = self.read(T_WHO)
+                if norm_name(who.get("text")) != norm_name(self.page_names[page]):
+                    self.esc(3)
+                    self.identity_page = None
+                    self.identity_fails += 1
+                    if self.identity_fails >= 2:
+                        raise StopRun("could not act as the Page (identity mismatch twice)")
+                    raise SkipGroup("failed", "identity mismatch: not acting as the Page")
+                self.identity_fails = 0
+            # ---- guard 3: ONE screenshot gives destination + identity + 'نشر is visible'; the click follows from that same state
+            res, _scale, _off, shot_rect, _size = self.see(T_FINAL)
+            parts = (res.get("text") or "").split("||")
+            dest3 = parts[0] if parts else ""
+            who3 = parts[1] if len(parts) > 1 else ""
+            if not (res.get("found") and res.get("confidence", 0) >= self.s.vision_min_confidence):
+                self.esc(3)
+                raise SkipGroup("failed", "the نشر button is not clearly visible")
+            if not self.names_match(dest3, g):
+                self.esc(3)
+                raise SkipGroup("failed", "guard mismatch at the Post button")
+            if self.page_names.get(page) and norm_name(who3) != norm_name(self.page_names[page]):
+                self.esc(3)
+                raise SkipGroup("failed", "identity mismatch at the Post button")
+            self.snap("final_before_post")
+            if self.s.dry_run:
+                self.esc(3)
+                self._done(None, base, "dry_run", "dry run: stopped before Post", chash)
+                return "dry_run"
+            if self.rect() != shot_rect:
+                raise SkipGroup("failed", "window moved before Post click")
+            def checkpoint():                                  # runs after every screen check, immediately before the one click
+                nonlocal sid
+                sid = self.db.add_share(self.clock(), day, page, post_id, gid, "attempting", self.session_id, "", "", chash, self.post_urls.get(page, ""))
+            self.pclick("post", "post_button", before_click=checkpoint, expect_rect=shot_rect)
+            self.sleep(self.rng.uniform(2.0, 4.0))
+            out = self.read("After posting: is the dialog closed? Put 'posted', 'pending' (awaiting admin approval) or 'declined' in text.")
+            st = out.get("page_state")
+            txt = (out.get("text") or "").lower()
+            if st == "declined" or "declined" in txt:
+                status = "rejected"
+            elif st == "pending_notice" or "pending" in txt:
+                status = "pending"
+            elif re.search(r"\b(not|n't|un|never)\s*posted", txt):
+                status = "unknown"
+            elif "posted" in txt:
+                status = "posted"
+            else:
+                status = "unknown"        # never retried automatically
+            self._done(sid, base, status, "", chash)
+            if status == "rejected":
+                self.db.record_rejection(gid, self.clock(), self.s.reject_retry_days)
+            elif status in ("posted", "pending"):
+                self.db.record_posted(gid, self.clock(), pending=(status == "pending"))
+            elif status == "unknown":
+                self.db.c.execute("UPDATE groups SET last_posted_at=? WHERE group_id=?", (self.clock(), gid))
+                self.db.c.commit()
+            return status
+        except SkipGroup as e:
+            self.esc(2)
+            if sid is not None:                  # the Post click already happened: never guess, never retry
+                self._done(sid, base, "unknown", f"after Post click: {e.note}")
+                self.db.c.execute("UPDATE groups SET last_posted_at=? WHERE group_id=?", (self.clock(), gid))
+                self.db.c.commit()
+                return "unknown"
+            self._done(None, base, e.status, e.note)
+            return e.status
+        except (StopRun,) as e:
+            if sid is not None:
+                self.db.update_share(sid, "unknown", f"run stopped after Post click: {e.reason}")   # may have posted: never retry
+                self.db.c.execute("UPDATE groups SET last_posted_at=? WHERE group_id=?", (self.clock(), gid))
+                self.db.c.commit()
+            self.mon.log(event="stop", reason=e.reason, group=gid)
+            raise
+        except Exception as e:                     # anything unexpected (FailSafe, OS errors): stop cleanly, never limp on
+            if sid is not None:
+                self.db.update_share(sid, "unknown", f"unexpected error after Post click: {type(e).__name__}")
+                self.db.c.execute("UPDATE groups SET last_posted_at=? WHERE group_id=?", (self.clock(), gid))
+                self.db.c.commit()
+            self.mon.log(event="stop", reason=f"unexpected {type(e).__name__}", group=gid)
+            raise StopRun(f"unexpected error: {type(e).__name__}")
+
+    def _skip(self, base, status, note):
+        self._done(None, base, status, note)
+        return status
+
+    def _done(self, sid, base, status, note, chash=""):
+        if sid is None:
+            sid = self.db.add_share(self.clock(), self.day(), base["page"], base["post"], base["group"], status, self.session_id, note, "", chash, base.get("key", ""))
+        else:
+            self.db.update_share(sid, status, note)
+        self.last_share_end = self.clock()
+        self.mon.log(event="share", page=base["page"], post=base["post"], group=base["group"], status=status, note=note, session=self.session_id)
+
+    # ------------------------------------------------------------------ session / feed browse
+    def browse_feed(self):
+        minutes = self.rng.uniform(*self.s.browse_minutes) * self.params["browse_minutes"] / 3.0
+        minutes = max(self.s.browse_minutes[0], min(self.s.browse_minutes[1], minutes))
+        end = self.clock() + minutes * 60
+        if self.window_end:
+            end = min(end, self.window_end)
+        if hasattr(self.b, "hover_center"):
+            self.b.hover_center(self.params)          # scroll over the feed, not over a dialog
+        while self.clock() < end:
+            self.wait_unlocked()
+            direction = 1 if self.rng.random() > 0.15 else -1        # mostly down, sometimes back up
+            total = int(self.params["scroll_step_px"] * self.rng.uniform(0.6, 1.4))
+            for _ in range(self.rng.randint(1, 3)):                  # several small notches, not one jump
+                self.b.scroll(-direction * max(40, total // self.rng.randint(1, 3)))
+                self.sleep(self.rng.uniform(0.1, 0.5))
+            self.sleep(self.rng.uniform(0.5, 1.6) * self.params["scroll_pause_s"])    # scroll ONLY: never likes/comments
+
+    def run_session(self, session):
+        """session: list of (page, post_id, group_id). Returns list of statuses."""
+        self.session_id = f"s{int(self.clock())}"
+        out = []
+        for (page, post_id, gid) in session:
+            if self.window_end and self.clock() >= self.window_end:
+                break                                        # the window is over: the rest stays unrecorded and eligible tomorrow
+            out.append(self.share_one(page, post_id, gid))
+        return out
+
+    def run_window(self, sessions, window_end_ts):
+        """Run sessions until the window ends. Returns the sessions NOT started (carried over / logged)."""
+        left = list(sessions)
+        self.window_end = window_end_ts
+        while left and self.clock() < window_end_ts:
+            sess = left.pop(0)
+            self.run_session(sess)
+            if not left or self.clock() >= window_end_ts:
+                break
+            self.browse_feed()
+            brk = skewed_break(self.rng, *self.s.break_minutes, self.params["break_minutes_mode"]) * 60
+            if self.clock() + brk >= window_end_ts:          # a break may never run past the window: the window ends here
+                break
+            self.sleep(brk)
+        return left

@@ -1,0 +1,16 @@
+# never push these (private data, secrets, local state)
+config.json
+calibration.json
+groups.csv
+groups_candidates.csv
+*.sqlite
+*.sqlite-journal
+fbshare.lock
+logs/
+dryrun_shots/
+accepted_groups.csv
+rejected_groups.csv
+pending_groups.csv
+.update_backup/
+*.key
+__pycache__/

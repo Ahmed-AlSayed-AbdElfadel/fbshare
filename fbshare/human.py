@@ -1,0 +1,277 @@
+"""Human-like input. Production backend uses pyautogui (Windows SendInput = real OS-level mouse/keyboard).
+No DOM or JavaScript clicks anywhere in this program."""
+import math
+import random
+import time
+
+
+def bezier_path(p0, p1, rng: random.Random, speed=1.0, tremor=1.0, overshoot_prob=0.2):
+    """Returns list of (x, y, dt_seconds). Curved path, slow-fast-slow speed, tremor, optional overshoot + correction."""
+    pts = []
+    ease_kind = rng.choice(["smooth", "smooth", "out", "linear"])      # the speed profile varies per move
+    def ease(t):
+        if ease_kind == "out":
+            return 1 - (1 - t) ** 2.2                                    # fast start, slow landing
+        if ease_kind == "linear":
+            return 0.85 * t + 0.15 * (t * t * (3 - 2 * t))               # nearly constant speed
+        return t * t * (3 - 2 * t)                                       # slow-fast-slow
+    def seg(a, b, steps_scale=1.0):
+        dist = math.dist(a, b)
+        n = max(12, int(dist / 12 * steps_scale))
+        # two control points offset sideways by a random amount
+        nx, ny = (-(b[1] - a[1]), b[0] - a[0])
+        norm = math.hypot(nx, ny) or 1.0
+        nx, ny = nx / norm, ny / norm
+        off1 = rng.uniform(-0.25, 0.25) * dist
+        off2 = rng.uniform(-0.25, 0.25) * dist
+        c1 = (a[0] + (b[0] - a[0]) * 0.3 + nx * off1, a[1] + (b[1] - a[1]) * 0.3 + ny * off1)
+        c2 = (a[0] + (b[0] - a[0]) * 0.7 + nx * off2, a[1] + (b[1] - a[1]) * 0.7 + ny * off2)
+        total = max(0.25, (0.25 + dist / 1800.0) / max(speed, 0.2)) * rng.uniform(0.8, 1.25)
+        out = []
+        for i in range(1, n + 1):
+            t = i / n
+            e = ease(t)
+            u = 1 - e
+            x = u**3 * a[0] + 3 * u * u * e * c1[0] + 3 * u * e * e * c2[0] + e**3 * b[0]
+            y = u**3 * a[1] + 3 * u * u * e * c1[1] + 3 * u * e * e * c2[1] + e**3 * b[1]
+            x += rng.gauss(0, tremor)
+            y += rng.gauss(0, tremor)
+            dt = total / n * rng.uniform(0.6, 1.5)
+            if rng.random() < 0.03:
+                dt += rng.uniform(0.04, 0.15)  # micro pause mid-path
+            out.append((x, y, dt))
+        return out
+    if rng.random() < overshoot_prob:
+        d = math.dist(p0, p1) or 1
+        ov = (p1[0] + (p1[0] - p0[0]) / d * rng.uniform(6, 22), p1[1] + (p1[1] - p0[1]) / d * rng.uniform(6, 22))
+        pts += seg(p0, ov)
+        pts += seg(ov, p1, 0.4)
+    else:
+        pts += seg(p0, p1)
+    # end exactly on the target (last point is the click point)
+    pts[-1] = (p1[0], p1[1], pts[-1][2])
+    return pts
+
+
+def click_jitter(res, size, scale, rng: random.Random):
+    """(dx, dy) in screen pixels. Relative to the element when vision gave its width/height (sigma = 12% of the size,
+    never outside +-35% of it, so the click stays well inside the element); otherwise a small fixed 3 px."""
+    w, h = res.get("w"), res.get("h")
+    if isinstance(w, (int, float)) and isinstance(h, (int, float)) and 0 < w <= 1000 and 0 < h <= 1000:
+        wpx, hpx = w / 1000.0 * size[0] / scale, h / 1000.0 * size[1] / scale
+        out = []
+        for dim in (wpx, hpx):
+            sig = max(3.0, min(20.0, 0.12 * dim))
+            lim = max(3.0, 0.35 * dim)
+            out.append(max(-lim, min(lim, rng.gauss(0, sig))))
+        return tuple(out)
+    return (rng.gauss(0, 3.0), rng.gauss(0, 3.0))
+
+
+def click_point(box, rng: random.Random):
+    """Random point inside the element's box (x, y, w, h), biased to the centre, never on the exact centre."""
+    x, y, w, h = box
+    return (x + w / 2 + rng.gauss(0, w * 0.12), y + h / 2 + rng.gauss(0, h * 0.12))
+
+
+class PyAutoGuiBackend:
+    """Real OS-level input. Requires: pip install pyautogui pillow (Windows)."""
+    def __init__(self, rng=None):
+        import pyautogui
+        try:                                  # real pixels on scaled Windows displays (125%/150%)
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
+        pyautogui.FAILSAFE = True   # slam the mouse into a screen corner to abort
+        pyautogui.PAUSE = 0
+        self.pg = pyautogui
+        self.rng = rng or random.Random()
+
+    def position(self):
+        p = self.pg.position()
+        return (p.x, p.y)
+
+    def move_click(self, x, y, params):
+        path = bezier_path(self.position(), (x, y), self.rng, params["move_speed"], params["tremor_px"], params["overshoot_prob"])
+        for px, py, dt in path:
+            self.pg.moveTo(px, py)
+            time.sleep(dt)
+        time.sleep(params["click_dwell_ms"] / 1000.0 * self.rng.uniform(0.6, 1.4))
+        self.pg.mouseDown()
+        time.sleep(self.rng.uniform(0.05, 0.13))
+        self.pg.mouseUp()
+
+    def _unicode_char(self, ch):
+        """Real OS-level key event for ANY character (Arabic, emoji): SendInput with KEYEVENTF_UNICODE.
+        pyautogui.write() cannot type non-ASCII, so Arabic captions and group names need this."""
+        import ctypes
+        from ctypes import wintypes
+        PUL = ctypes.POINTER(ctypes.c_ulong)
+        class KI(ctypes.Structure):
+            _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                        ("time", wintypes.DWORD), ("dwExtraInfo", PUL)]
+        class MI(ctypes.Structure):
+            _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD),
+                        ("dwFlags", wintypes.DWORD), ("time", wintypes.DWORD), ("dwExtraInfo", PUL)]
+        class HI(ctypes.Structure):
+            _fields_ = [("uMsg", wintypes.DWORD), ("wParamL", wintypes.WORD), ("wParamH", wintypes.WORD)]
+        class U(ctypes.Union):
+            _fields_ = [("ki", KI), ("mi", MI), ("hi", HI)]
+        class INPUT(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("u", U)]
+        data = ch.encode("utf-16-le")
+        for i in range(0, len(data), 2):                      # surrogate pairs (emoji) go as two units
+            unit = int.from_bytes(data[i:i + 2], "little")
+            for flags in (0x0004, 0x0004 | 0x0002):           # KEYEVENTF_UNICODE down, then up
+                inp = INPUT(1, U(ki=KI(0, unit, flags, 0, None)))
+                if ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT)) != 1:
+                    raise RuntimeError("SendInput dropped a key event")      # stop cleanly rather than type a wrong caption
+
+    def type_text(self, text, params):
+        """Types like a person: variable per-key delay, rare typo + backspace, pauses between words."""
+        typo_at = -1
+        if text and self.rng.random() < params.get("typo_prob", 0.0) and len(text) > 8:
+            typo_at = self.rng.randint(3, len(text) - 2)
+        for i, ch in enumerate(text):
+            if i == typo_at:
+                self._type_char(self.rng.choice([c for c in text if c != ch and c != " "] or ["a"]))
+                time.sleep(self.rng.uniform(0.15, 0.5))
+                self.pg.press("backspace")
+                time.sleep(self.rng.uniform(0.08, 0.3))
+            self._type_char(ch)
+            d = max(0.03, self.rng.lognormvariate(math.log(params["type_delay_ms"] / 1000.0), 0.35))
+            if ch == " " and self.rng.random() < 0.25:
+                d += self.rng.uniform(0.1, 0.45)
+            time.sleep(d)
+
+    def _type_char(self, ch):
+        import sys
+        if sys.platform == "win32":
+            self._unicode_char(ch)
+        elif ord(ch) < 128:
+            self.pg.write(ch)
+
+    def key(self, name):
+        self.pg.press(name)
+
+    def scroll(self, dy):
+        self.pg.scroll(dy)
+
+    def _chrome_hwnd_ok(self, hwnd):
+        import ctypes
+        from ctypes import wintypes
+        u, k = ctypes.windll.user32, ctypes.windll.kernel32
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        h = k.OpenProcess(0x1000, False, pid.value)       # PROCESS_QUERY_LIMITED_INFORMATION
+        buf = ctypes.create_unicode_buffer(520)
+        n = wintypes.DWORD(520)
+        ok = k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n))
+        k.CloseHandle(h)
+        return bool(ok and buf.value.lower().endswith("chrome.exe"))
+
+    def window_rect(self):
+        """Chrome window (left, top, width, height). Raises if Chrome is not the active window."""
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        hwnd = u.GetForegroundWindow()
+        if not hwnd:
+            raise RuntimeError("no foreground window")
+        if not self._chrome_hwnd_ok(hwnd):
+            raise RuntimeError("Chrome is not the foreground window")
+        r = wintypes.RECT()
+        u.GetWindowRect(hwnd, ctypes.byref(r))
+        return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+
+    def chrome_rect_any(self):
+        """Largest visible Chrome window even when it is not in front (used by calibrate, where the terminal is in front)."""
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        found = []
+        proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def cb(hwnd, _):
+            if u.IsWindowVisible(hwnd) and not u.IsIconic(hwnd) and self._chrome_hwnd_ok(hwnd):
+                r = wintypes.RECT()
+                u.GetWindowRect(hwnd, ctypes.byref(r))
+                w, h = r.right - r.left, r.bottom - r.top
+                if w > 300 and h > 300:
+                    found.append((w * h, (r.left, r.top, w, h)))
+            return True
+        u.EnumWindows(proto(cb), 0)
+        if not found:
+            raise RuntimeError("no visible Chrome window found")
+        return max(found)[1]
+
+    def region_signature(self, x, y, w, h, n=16):
+        """16x16 grayscale fingerprint of a screen rectangle (list of 0-255 ints)."""
+        img = self.pg.screenshot(region=(int(x), int(y), max(1, int(w)), max(1, int(h)))).convert("L")
+        from PIL import Image
+        return list(img.resize((n, n), Image.BILINEAR).getdata())
+
+    def save_step_shot(self, path):
+        """Full Chrome window screenshot for the dry-run review folder."""
+        import os
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        img = self.pg.screenshot(region=self.window_rect())
+        img.convert("RGB").save(path, "JPEG", quality=70)
+
+    def is_locked(self):
+        """True while the Windows desktop is locked or asleep (input desktop not accessible)."""
+        try:
+            import ctypes
+            h = ctypes.windll.user32.OpenInputDesktop(0, False, 0x0100)
+            if not h:
+                return True
+            ctypes.windll.user32.CloseDesktop(h)
+            return False
+        except Exception:
+            return True       # fail closed: if we cannot tell, treat the screen as locked and do nothing
+
+    def navigate(self, url):
+        self.pg.hotkey("ctrl", "l")
+        time.sleep(self.rng.uniform(0.3, 0.8))
+        self.type_text(url, {"type_delay_ms": 70, "typo_prob": 0.0})
+        time.sleep(self.rng.uniform(0.2, 0.6))
+        self.pg.press("enter")
+
+    def hover_center(self, params):
+        """Move the mouse over the middle of the Chrome window so a scroll lands on the feed."""
+        x, y, w, h = self.window_rect()
+        self.move(x + w * self.rng.uniform(0.4, 0.6), y + h * self.rng.uniform(0.4, 0.7), params)
+
+    def move(self, x, y, params):
+        path = bezier_path(self.position(), (x, y), self.rng, params["move_speed"], params["tremor_px"], params["overshoot_prob"])
+        for px, py, dt in path:
+            self.pg.moveTo(px, py)
+            time.sleep(dt)
+
+    def screenshot(self):
+        return self.screenshot_jpeg(region=self.window_rect())
+
+    def screenshot_jpeg(self, region=None, max_width=960, quality=75):
+        """Returns (jpeg_bytes, scale, (offset_x, offset_y)). Coordinates from vision map back with map_point()."""
+        import io
+        img = self.pg.screenshot(region=region)
+        scale = 1.0
+        if img.width > max_width:
+            scale = max_width / img.width
+            from PIL import Image
+            img = img.resize((max_width, int(img.height * scale)), Image.LANCZOS)
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "JPEG", quality=quality)
+        off = (region[0], region[1]) if region else (0, 0)
+        return buf.getvalue(), scale, off, (img.width, img.height)
+
+
+def map_point(x, y, scale, offset):
+    """Pixel coordinates in the downscaled crop -> real screen coordinates."""
+    return (x / scale + offset[0], y / scale + offset[1])
+
+
+def map_norm(x, y, size, scale, offset):
+    """Gemini answers on a 0-1000 grid (its native format). Grid -> crop pixels -> real screen coordinates."""
+    w, h = size
+    return map_point(x / 1000.0 * w, y / 1000.0 * h, scale, offset)

@@ -1,0 +1,295 @@
+"""Facebook simulator: a tiny world with screens, groups, admin behaviour and injectable faults.
+It tests the program's LOGIC and SAFETY. It does not prove real Facebook clicks work."""
+import random
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from fbshare.config import Settings
+from fbshare.db import DB, norm_name
+from fbshare.monitor import Monitor
+from fbshare.driver import Driver
+from fbshare.calibration import Calibration
+
+
+class Clock:
+    def __init__(self, t=1_780_000_000.0):
+        self.t = t
+    def now(self):
+        return self.t
+    def sleep(self, s):
+        self.t += s
+
+
+class CrashNow(BaseException):
+    pass
+
+
+# calibrated boxes in the simulated 1200x900 window: name -> (dx, dy, w, h). Spaced so a click can only hit one box.
+SIM_BOXES = {"share": (300, 100, 90, 30), "menu_group": (300, 200, 90, 30), "search": (300, 300, 90, 30),
+             "result1": (300, 400, 90, 30), "next": (300, 500, 90, 30), "caption": (300, 600, 90, 30), "post": (300, 700, 90, 30)}
+# the screen each box is expected to sit on (the simulator's "pixels" say OK only on that screen)
+SIM_EXPECT = {"share": "post", "menu_group": "menu", "search": "picker", "result1": "results",
+              "next": "picked", "caption": "preview", "post": "preview"}
+
+
+def sim_calibration(with_menu=True, with_next=True):
+    pts = {}
+    for n, b in SIM_BOXES.items():
+        if (n == "menu_group" and not with_menu) or (n == "next" and not with_next):
+            continue
+        pts[n] = {"box": list(b), "sig": [100] * 16, "check": n != "result1"}
+    return Calibration({"version": 1, "zoom": 100, "window": {"w": 1200, "h": 900}, "points": pts})
+
+
+class World:
+    def __init__(self, names):
+        self.all_names = list(names)
+        self.screen = "post"
+        self.typed = ""
+        self.results = []
+        self.chosen = None
+        self.page_state = "normal"
+        self.post_deleted = False
+        self.outcome = {}              # group name -> posted | pending | declined
+        self.default_outcome = "posted"
+        self.vision_picks_first = False
+        self.layout_shift = False      # every box looks different from calibration (something moved)
+        self.locked_polls = 0
+        self.rect = (0, 0, 1200, 900)
+        self.move_rect_after_n_calls = None
+        self.rect_calls = 0
+        self.post_clicks = 0
+        self.crash_on_post_click = False
+        self.vision_down = False
+        self.posted_log = []
+        self.rules_for = set()
+        self.last_target = None
+        self.move_on_vision_call = None
+        self.chrome_inactive = False
+        self.focus = None
+        self.identity = None          # who the browser acts as (None = not simulated)
+        self.can_switch = True
+        self.switch_to = None
+        self.has_menu = False         # does Share open a menu first?
+        self.has_next = True          # is there a التالي step?
+        self.next_enabled = True
+        self.truncate_len = None      # names shown cut to N chars + "..." in the strip/preview
+        self.steps = []               # every fixed-box click, in order
+
+
+def box_at(w, x, y):
+    ox, oy = x - w.rect[0], y - w.rect[1]
+    for n, (bx, by, bw, bh) in SIM_BOXES.items():
+        if bx <= ox <= bx + bw and by <= oy <= by + bh:
+            return n
+    return None
+
+
+class SimBackend:
+    def __init__(self, w: World, clock: Clock):
+        self.w, self.clock = w, clock
+        self.typed_texts = []
+        self.moves = 0
+        self.scrolls = 0
+        self.keys = []
+        self.navigations = 0
+        self.step_shots = []
+
+    def is_locked(self):
+        if self.w.locked_polls > 0:
+            self.w.locked_polls -= 1
+            return True
+        return False
+
+    def screenshot(self):
+        self.shot_rect = self.w.rect
+        return (b"JPEG", 1.0, (0, 0), (1000, 1000))
+
+    def save_step_shot(self, path):
+        self.step_shots.append(path)
+
+    def region_signature(self, x, y, w, h):
+        n = box_at(self.w, x + 1, y + 1)
+        ok = n is not None and (SIM_EXPECT[n] == self.w.screen or n == "result1") and not self.w.layout_shift
+        if n == "next" and self.w.screen == "picked" and not self.w.next_enabled:
+            ok = False                       # grey button looks different from the calibrated blue one
+        return [100] * 16 if ok else [220] * 16
+
+    def window_rect(self):
+        if self.w.chrome_inactive:
+            raise RuntimeError("Chrome is not the active window")
+        self.w.rect_calls += 1
+        if self.w.move_rect_after_n_calls and self.w.rect_calls == self.w.move_rect_after_n_calls:
+            self.w.rect = (50, 40, 1200, 900)
+        return self.w.rect
+
+    def navigate(self, url):
+        self.navigations += 1
+        self.w.screen = "post"
+        self.w.chosen = None
+        self.w.typed = ""
+
+    def key(self, name):
+        self.keys.append(name)
+        if name == "escape":
+            self.w.screen = "post"
+            self.w.chosen = None
+
+    def scroll(self, dy):
+        self.scrolls += 1
+
+    def type_text(self, text, params):
+        self.typed_texts.append(text)
+        if self.w.focus == "search" and self.w.screen == "picker":
+            self.w.typed = text
+            q = norm_name(text)
+            hits = [n for n in self.w.all_names if q in norm_name(n)]
+            exact = [n for n in hits if norm_name(n) == q]
+            rest = [n for n in hits if n not in exact]
+            self.w.results = (rest + exact) if self.w.vision_picks_first else (exact + rest)
+            self.w.screen = "results"
+
+    def move_click(self, x, y, params):
+        self.moves += 1
+        w = self.w
+        n = box_at(w, x, y)
+        if n is not None:
+            w.steps.append(n)
+            self.shot_rect = w.rect
+            w.focus = n if n in ("search", "caption") else None
+            if n == "share" and w.screen == "post":
+                w.screen = "menu" if w.has_menu else "picker"
+            elif n == "menu_group" and w.screen == "menu":
+                w.screen = "picker"
+            elif n == "result1" and w.screen == "results" and w.results:
+                w.chosen = w.results[0]
+                w.screen = "picked" if w.has_next else "preview"
+            elif n == "next" and w.screen == "picked" and w.next_enabled:
+                w.screen = "preview"
+            elif n == "post" and w.screen == "preview":
+                w.post_clicks += 1
+                if w.crash_on_post_click:
+                    raise CrashNow()
+                w.screen = "after"
+                if w.chosen:
+                    w.posted_log.append(w.chosen)
+            return
+        tgt = w.last_target                    # legacy vision-located clicks (account menu / identity switch only)
+        if tgt == "avatar":
+            pass
+        elif tgt == "switchrow":
+            if w.can_switch:
+                w.identity = w.switch_to
+        else:
+            self.stale_clicks = getattr(self, "stale_clicks", 0) + 1    # a click that hit nothing known
+        w.last_target = None
+
+
+class SimVision:
+    def __init__(self, w: World):
+        self.w = w
+        self.calls = 0
+
+    def ask(self, jpeg, task):
+        r = self._ask(jpeg, task)
+        if self.w.move_on_vision_call and self.calls == self.w.move_on_vision_call:
+            self.w.rect = (50, 40, 1200, 900)      # window moves WHILE the model is thinking
+        return r
+
+    def shown(self):
+        c = self.w.chosen or ""
+        n = self.w.truncate_len
+        return (c[:n] + "...") if (n and len(c) > n) else c
+
+    def _ask(self, jpeg, task):
+        from fbshare.vision import VisionUnavailable
+        from fbshare import driver as D
+        self.calls += 1
+        w = self.w
+        if w.vision_down:
+            raise VisionUnavailable("down")
+        ps = w.page_state
+        if ps == "normal" and w.chosen in w.rules_for:
+            ps = "rules_popup"
+        base = {"page_state": ps, "found": False, "x": 100, "y": 100, "confidence": 0.95, "text": ""}
+        def found(tgt):
+            w.last_target = tgt
+            base["found"] = True
+            return base
+        if task.startswith("Is the post to share visible"):
+            base["text"] = "unavailable" if w.post_deleted else "ok"
+            return base
+        if task == D.T_MENU_OR_PICKER:
+            base["text"] = {"menu": "menu", "picker": "picker"}.get(w.screen, "none")
+            return base
+        if task == D.T_PICKER:
+            base["text"] = "picker" if w.screen == "picker" else "none"
+            return base
+        if task == D.T_FIRST_RESULT:
+            base["text"] = w.results[0] if (w.screen == "results" and w.results) else ""
+            return base
+        if task == D.T_NEXT:
+            base["text"] = ("enabled" if w.next_enabled else "disabled") if w.screen == "picked" else "absent"
+            return base
+        if task == D.T_PREVIEW:
+            base["text"] = "preview" if w.screen == "preview" else "none"
+            return base
+        if task == D.T_DEST:
+            base["text"] = self.shown()
+            return base
+        if task == D.T_WHO:
+            base["text"] = w.identity or ""
+            return base
+        if task == D.T_FINAL:
+            base["text"] = self.shown() + " || " + (w.identity or "")
+            base["found"] = w.screen == "preview"
+            return base
+        if "account menu button" in task:
+            return found("avatar")
+        if task.startswith("Read the name of the profile or page that is currently active"):
+            base["text"] = w.identity or ""
+            return base
+        if "the row for the profile or page named exactly:" in task:
+            w.switch_to = task.split("exactly:", 1)[1].split(" (in the", 1)[0].strip()
+            return base if getattr(w, "no_switch_row", False) else found("switchrow")
+        if task.startswith("After posting"):
+            o = w.outcome.get(w.chosen, w.default_outcome)
+            if o == "declined":
+                base["page_state"] = "declined"
+            elif o == "pending":
+                base["page_state"] = "pending_notice"
+                base["text"] = "pending"
+            elif o == "not posted":
+                base["text"] = "dialog still open, not posted"
+            else:
+                base["text"] = "posted"
+            return base
+        return base
+
+
+def make_env(names, pages=("p1",), settings=None, seed=1, dry_run=False, params=None, page_names=None, identity=None,
+             has_menu=False, has_next=True):
+    clock = Clock()
+    s = settings or Settings()
+    s.dry_run = dry_run
+    db = DB(":memory:")
+    rows = []
+    for i, n in enumerate(names):
+        rows.append({"group_id": f"g{i}", "page_id": pages[i % len(pages)], "name": n})
+    db.import_groups(rows)
+    w = World(names)
+    w.has_menu, w.has_next = has_menu, has_next
+    be = SimBackend(w, clock)
+    vis = SimVision(w)
+    import tempfile
+    mon = Monitor(tempfile.mkdtemp(), s, clock=clock.now)
+    rng = random.Random(seed)
+    from fbshare.variation import build_params
+    p = params or build_params("steady", rng)
+    d = Driver(db, s, be, vis, mon, rng=rng, clock=clock.now, sleep=clock.sleep,
+               captions={pg: [f"caption {pg} {i}" for i in range(40)] for pg in pages},
+               post_urls={pg: "https://example/post" for pg in pages}, page_names=page_names,
+               calib=sim_calibration(with_menu=has_menu, with_next=has_next))
+    w.identity = identity
+    d.params = p
+    return dict(db=db, w=w, be=be, vis=vis, mon=mon, d=d, clock=clock, s=s, rows=rows)

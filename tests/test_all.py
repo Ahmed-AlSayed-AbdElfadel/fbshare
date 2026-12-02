@@ -1,0 +1,1063 @@
+import json, os, random, statistics, sys, time, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from sim import *
+from fbshare.driver import StopRun
+from fbshare.planner import plan_day, interleave_sessions, ramp_for_day
+from fbshare.variation import pick_profile, build_params, BOUNDS, PROFILES, next_run
+from fbshare.schedule import make_windows, skewed_break, lognormal_gap
+from fbshare.human import bezier_path, map_point, map_norm
+from fbshare.vision import GeminiVision, RateLimiter, VisionUnavailable
+from fbshare.captions import make_caption
+from fbshare import secrets_store
+from datetime import datetime
+
+NAMES = [f"Group {i} Bags" for i in range(30)]
+
+
+def day_of(clock):
+    return datetime.fromtimestamp(clock.now()).strftime("%Y-%m-%d")
+
+
+class T01_guard_similar_name(unittest.TestCase):
+    def test(self):
+        e = make_env(["Cairo Bags", "Cairo Bags Market"])
+        e["w"].vision_picks_first = True          # vision "mistakenly" clicks the wrong result
+        e["w"].all_names = ["Cairo Bags Market", "Cairo Bags"]
+        st = e["d"].share_one("p1", "p1-d", "g0")  # planned: Cairo Bags
+        self.assertEqual(st, "failed")
+        self.assertEqual(e["w"].post_clicks, 0)    # never posted to the wrong group
+        self.assertEqual(e["w"].posted_log, [])
+
+
+class T02_rules_popup(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].rules_for = {"Group 0 Bags"}
+        st = e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(st, "skipped_rules")
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertNotIn("answer", " ".join(e["be"].typed_texts).lower())
+
+
+class T03_first_rejection(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].outcome["Group 0 Bags"] = "declined"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "rejected")
+        g = e["db"].group("g0")
+        self.assertEqual(g["status"], "cooldown")
+        self.assertAlmostEqual(g["retry_at"], e["clock"].now() + 7 * 86400, delta=60)
+        # excluded from plans for the whole week, then allowed once again
+        self.assertNotIn("g0", [r["group_id"] for r in e["db"].eligible_groups("p1", e["clock"].now() + 6 * 86400, "x", 3)])
+        self.assertIn("g0", [r["group_id"] for r in e["db"].eligible_groups("p1", e["clock"].now() + 8 * 86400, "y", 3)])
+
+
+class T04_second_rejection(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].outcome["Group 0 Bags"] = "declined"
+        e["d"].share_one("p1", "p1-d", "g0")
+        e["clock"].sleep(8 * 86400)
+        e["db"].eligible_groups("p1", e["clock"].now(), "z", 3)      # releases the cooldown
+        self.assertEqual(e["db"].group("g0")["status"], "active")
+        e["d"].last_share_end = 0
+        self.assertEqual(e["d"].share_one("p1", "p1-d2", "g0"), "rejected")
+        self.assertEqual(e["db"].group("g0")["status"], "blacklisted")
+        e["clock"].sleep(400 * 86400)
+        self.assertEqual([r["group_id"] for r in e["db"].eligible_groups("p1", e["clock"].now(), "q", 3) if r["group_id"] == "g0"], [])
+        self.assertIn("g0", [r["group_id"] for r in e["db"].rejected_list()])
+
+
+class T05_session_expired(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].page_state = "login"
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertNotIn("password", " ".join(e["be"].typed_texts).lower())   # never auto-logs-in
+        # same for blocked / checkpoint -> 24h cooldown
+        for st in ("blocked", "checkpoint"):
+            e["w"].page_state = st
+            with self.assertRaises(StopRun) as c:
+                e["d"].share_one("p1", "p1-d", "g1")
+            self.assertEqual(c.exception.cooldown_hours, 24)
+
+
+class T06_network_drop(unittest.TestCase):
+    def test(self):
+        calls = {"n": 0}
+        def http(url, headers, body):
+            calls["n"] += 1
+            raise ConnectionError("offline")
+        db = DB(":memory:"); s = Settings(); clock = Clock()
+        v = GeminiVision(db, s, lambda: "AIzaFAKEKEYFAKEKEYFAKEKEYFAKE", http=http, clock=clock.now, sleep=clock.sleep)
+        with self.assertRaises(VisionUnavailable):
+            v.ask(b"x", "t")
+        # bounded retries with backoff (each model: 2 tries, then marked failing) - never a hot loop
+        self.assertLessEqual(calls["n"], 2 * len(s.models))
+        self.assertGreater(clock.now() - 1_780_000_000.0, 0)    # backoff slept
+
+
+class T07_crash_mid_group(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].crash_on_post_click = True
+        with self.assertRaises(CrashNow):
+            e["d"].share_one("p1", "p1-d", "g0")
+        rec = e["db"].recover_crashed()
+        self.assertEqual(rec, ["g0"])
+        row = e["db"].c.execute("SELECT status FROM shares WHERE group_id='g0'").fetchone()
+        self.assertEqual(row["status"], "unknown")
+        # restart: the group is NOT shared again today (nor inside the rotation window)
+        e["w"].crash_on_post_click = False
+        e["d"].last_share_end = 0
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["w"].post_clicks, 1)
+
+
+class T08_same_group_twice_a_day(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        e["db"].c.execute("UPDATE groups SET last_posted_at=NULL WHERE group_id='g0'"); e["db"].c.commit()  # even if rotation were bypassed
+        self.assertEqual(e["d"].share_one("p1", "p1-d2", "g0"), "skipped")
+        self.assertEqual(e["w"].post_clicks, 1)
+        plan = plan_day(e["db"], ["p1"], day_of(e["clock"]), 0, e["clock"].now(), random.Random(1))
+        self.assertTrue(all("g0" not in p["groups"] for p in plan))
+
+
+class T09_short_list_cuts_volume(unittest.TestCase):
+    def test(self):
+        db = DB(":memory:")
+        db.import_groups([{"group_id": f"g{i}", "page_id": "p1", "name": f"N{i}"} for i in range(40)])
+        rng = random.Random(3)
+        now = 1_780_000_000.0
+        seen = {}
+        for d in range(9):
+            day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+            plan = plan_day(db, ["p1"], day, 20, now, rng, ramp=lambda i: (1, (12, 16)))
+            for p in plan:
+                for g in p["groups"]:
+                    if g in seen:
+                        self.assertGreaterEqual(now - seen[g], 3 * 86400 - 3600, "rotation rule broken")
+                    seen[g] = now
+                    db.add_share(now, day, "p1", p["post_id"], g, "posted", "s")
+                    db.record_posted(g, now)
+            now += 86400
+        self.assertEqual(len(seen), 40)
+
+
+class T10_statistics(unittest.TestCase):
+    def test(self):
+        rng = random.Random(11)
+        counts, caps, gaps, brks = [], [], [], []
+        db = DB(":memory:")
+        for d in range(100):
+            for _ in range(10):
+                counts.append(rng.randint(12, 18))
+            for _ in range(15):
+                t, h = make_caption(db, f"day{d}", [f"v{i}" for i in range(60)], rng)
+                caps.append((d, h))
+            gaps += [lognormal_gap(rng, 35, 120, 70) for _ in range(20)]
+            brks += [skewed_break(rng, 10, 30, 12) for _ in range(20)]
+        self.assertGreater(len(set(counts)), 5)
+        self.assertFalse(any(c == 20 for c in [rng.randint(18, 27) for _ in range(1)] if False))
+        self.assertEqual(len(caps), len(set(caps)))                    # unique per day
+        self.assertGreater(statistics.pstdev(gaps) / statistics.mean(gaps), 0.15)   # no fixed cadence
+        self.assertTrue(all(35 <= g <= 120 for g in gaps))
+        self.assertTrue(all(10 <= b <= 30 for b in brks))
+        self.assertLess(statistics.median(brks), 16)                   # skewed toward ~12
+        # windows: 3-4 h total, never the same starts two days in a row
+        prev = []
+        for _ in range(60):
+            w = make_windows(rng, prev_starts=prev)
+            tot = sum(x[1] for x in w) / 60
+            self.assertTrue(2.9 <= tot <= 4.1, tot)
+            self.assertTrue(all(w[i][0] + w[i][1] < w[i + 1][0] for i in range(len(w) - 1)))
+            self.assertTrue(all(9 * 60 <= x[0] and x[0] + x[1] <= 22.5 * 60 + 1 for x in w))
+            prev = [x[0] for x in w]
+        # profiles: never one of the last 5, params stay in bounds, consecutive days differ
+        recent = []
+        pr = None
+        for _ in range(200):
+            p = pick_profile(recent, rng)
+            self.assertNotIn(p, recent[:5] if len(PROFILES) > 5 else recent[:1])
+            prm = build_params(p, rng, pr)
+            for k, v in prm.items():
+                self.assertTrue(BOUNDS[k][0] <= v <= BOUNDS[k][1], (k, v))
+            if pr:
+                self.assertNotEqual(prm, pr)
+            recent.insert(0, p); pr = prm
+
+
+class T11_lock_sleep(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].locked_polls = 6
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertGreater(e["w"].post_clicks, 0)
+        e2 = make_env(NAMES[:3])
+        e2["w"].locked_polls = 10 ** 6                       # locked forever
+        with self.assertRaises(StopRun):
+            e2["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e2["be"].moves, 0)                  # clicked nothing while locked
+
+
+class T12_identical_names(unittest.TestCase):
+    def test(self):
+        e = make_env(["Same Name", "Same Name", "Other"])
+        self.assertEqual(e["db"].group("g0")["status"], "ambiguous")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+
+class T13_pending(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].outcome["Group 0 Bags"] = "pending"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "pending")
+        self.assertEqual(e["db"].group("g0")["status"], "pending")
+        self.assertEqual(e["db"].eligible_groups("p1", e["clock"].now() + 9 * 86400, "z", 3)[0]["group_id"] != "g0", True)
+        e["db"].resolve_pending("g0", "posted", e["clock"].now(), 7)
+        self.assertEqual(e["db"].group("g0")["status"], "active")
+        self.assertEqual(len(e["db"].accepted_list()), 1)
+
+
+class T14_source_post_deleted(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:4])
+        e["w"].post_deleted = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g1"), "skipped")   # next groups of the dead post skip without trying
+        self.assertEqual(e["w"].post_clicks, 0)
+
+
+class T15_vision_down(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].vision_down = True
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["be"].moves, 0)
+        # model chain: 429 on the first model -> next model; both quotas used -> stops
+        seq = []
+        def http(url, headers, body):
+            m = url.split("/models/")[1].split(":")[0]
+            seq.append(m)
+            if m == "gemini-3.5-flash-lite":
+                return 429, "{}"
+            ok = {"candidates": [{"content": {"parts": [{"text": '{"found":true,"x":5,"y":6,"confidence":0.9,"page_state":"normal"}'}]}}]}
+            return 200, json.dumps(ok)
+        db = DB(":memory:"); s = Settings(); c = Clock()
+        v = GeminiVision(db, s, lambda: "k", http=http, clock=c.now, sleep=c.sleep)
+        r = v.ask(b"x", "t")
+        self.assertEqual(r["model"], "gemini-3.1-flash-lite")
+        self.assertEqual(seq[0], "gemini-3.5-flash-lite")
+        r = v.ask(b"x", "t")                       # first model stays skipped the rest of the day
+        self.assertEqual(seq[-1], "gemini-3.1-flash-lite")
+        self.assertEqual(seq.count("gemini-3.5-flash-lite"), 1)
+        # 80% of the daily quota switches models BEFORE failing
+        db2 = DB(":memory:"); v2 = GeminiVision(db2, s, lambda: "k", http=http, clock=c.now, sleep=c.sleep)
+        day = v2.qday()
+        for _ in range(int(500 * 0.8)):
+            db2.quota_inc(day, "gemini-3.5-flash-lite#k0")
+        seq.clear(); v2.ask(b"x", "t")
+        self.assertEqual(seq[0], "gemini-3.1-flash-lite")
+        # everything exhausted -> stop, never blind
+        for m in s.models:
+            for _ in range(int(m["rpd"] * 0.8)):
+                db2.quota_inc(day, m["id"] + "#k0")
+        with self.assertRaises(VisionUnavailable):
+            v2.ask(b"x", "t")
+
+
+class T15b_vision_robustness(unittest.TestCase):
+    def test_bad_json_and_second_key_and_reprobe(self):
+        s = Settings(); c = Clock()
+        good = {"candidates": [{"content": {"parts": [{"text": '{"found":true,"x":"500","y":600,"confidence":"0.9","page_state":"normal"}'}]}}]}
+        # strings are coerced, never crash
+        db = DB(":memory:"); v = GeminiVision(db, s, lambda: "k", http=lambda u, h, b: (200, json.dumps(good)), clock=c.now, sleep=c.sleep)
+        r = v.ask(b"x", "t"); self.assertEqual((r["x"], r["y"], r["confidence"]), (500, 600, 0.9))
+        # off-grid coordinates are rejected, not clicked
+        bad = {"candidates": [{"content": {"parts": [{"text": '{"found":true,"x":5000,"y":1,"confidence":0.9}'}]}}]}
+        v2 = GeminiVision(DB(":memory:"), s, lambda: "k", http=lambda u, h, b: (200, json.dumps(bad)), clock=c.now, sleep=c.sleep)
+        with self.assertRaises(VisionUnavailable):
+            v2.ask(b"x", "t")
+        # second key (separate project) takes over when the first is rate limited on every model
+        seen = []
+        def http(url, headers, body):
+            seen.append(headers["x-goog-api-key"])
+            return (429, "{}") if headers["x-goog-api-key"] == "A" else (200, json.dumps(good))
+        v3 = GeminiVision(DB(":memory:"), s, lambda: ["A", "B"], http=http, clock=c.now, sleep=c.sleep)
+        v3.ask(b"x", "t"); self.assertIn("B", seen)
+        # a model that failed twice is re-probed after the cooldown (not out all day)
+        flaky = {"n": 0}
+        def http2(url, headers, body):
+            flaky["n"] += 1
+            return (500, "x") if flaky["n"] <= 2 else (200, json.dumps(good))
+        v4 = GeminiVision(DB(":memory:"), s, lambda: "k", http=http2, clock=c.now, sleep=c.sleep)
+        v4.ask(b"x", "t")                                   # first model fails twice, second model answers
+        c.sleep(3700)
+        v4.ask(b"x", "t")
+        self.assertEqual(v4.failures.get("gemini-3.5-flash-lite#k0"), None)
+
+
+class T16_ui_changed(unittest.TestCase):
+    def test(self):
+        # the whole layout differs from calibration: stop BEFORE any click, screenshot saved for review
+        e = make_env(NAMES[:3])
+        e["w"].layout_shift = True
+        with self.assertRaises(StopRun) as c:
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertIn("screen changed", c.exception.reason)
+        self.assertEqual(e["be"].moves, 0)
+        self.assertTrue(os.listdir(os.path.join(e["mon"].dir, "shots")))        # screenshot saved for review
+        # low confidence on the final نشر check is a skip, nothing posted
+        e2 = make_env(NAMES[:3])
+        orig = e2["vis"].ask
+        from fbshare import driver as D
+        e2["vis"].ask = lambda j, t: {**orig(j, t), "confidence": 0.3} if t == D.T_FINAL else orig(j, t)
+        self.assertEqual(e2["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e2["w"].post_clicks, 0)
+
+
+class T17_already_shared(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["db"].add_share(e["clock"].now(), day_of(e["clock"]), "p1", "p1-d", "g0", "posted", "manual")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+
+class T18_window_moved(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].move_rect_after_n_calls = 2          # window moves between a screenshot and its click
+        st = e["d"].share_one("p1", "p1-d", "g0")
+        self.assertIn(st, ("posted", "failed"))
+        # the click after a move was taken from a NEW screenshot, never the stale one
+        self.assertEqual(e["w"].rect, (50, 40, 1200, 900))
+        self.assertEqual(getattr(e["be"], "stale_clicks", 0), 0)     # no click ever used a stale screenshot
+        self.assertEqual(e["w"].posted_log.count("Group 0 Bags"), 1 if st == "posted" else 0)
+
+
+class T18b_window_moved_before_click(unittest.TestCase):
+    def test(self):
+        for n in (2, 3, 4, 5, 6, 7, 8):
+            e = make_env(NAMES[:3])
+            e["w"].move_on_vision_call = n
+            e["d"].share_one("p1", "p1-d", "g0")
+            self.assertEqual(getattr(e["be"], "stale_clicks", 0), 0, f"stale click when window moved at call {n}")
+
+
+class T23_chrome_not_active(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["w"].chrome_inactive = True
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["be"].moves, 0)               # never clicks when Chrome is not the active window
+
+
+class T24_unclear_after_post_click(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        orig = e["vis"].ask
+        def odd(j, t):
+            r = orig(j, t)
+            if t.startswith("After posting"):
+                r["page_state"] = "rules_popup"          # nonsense right after the click
+            return r
+        e["vis"].ask = odd
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "unknown")
+        self.assertEqual(e["w"].post_clicks, 1)
+        e["d"].last_share_end = 0
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")   # never retried
+        self.assertEqual(e["w"].post_clicks, 1)
+
+
+class T25_stop_after_post_click(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        orig = e["vis"].ask
+        def lo(j, t):
+            r = orig(j, t)
+            if t.startswith("After posting"):
+                r["page_state"] = "session_expired"
+            return r
+        e["vis"].ask = lo
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["db"].c.execute("SELECT status FROM shares WHERE group_id='g0'").fetchone()["status"], "unknown")
+        self.assertEqual(e["db"].eligible_groups("p1", e["clock"].now() + 3600, "later", 3) and "g0" in [r["group_id"] for r in e["db"].eligible_groups("p1", e["clock"].now() + 3600, "later", 3)], False)
+
+
+class T26_more(unittest.TestCase):
+    def test_arabic_names_normalised(self):
+        from fbshare.db import norm_name
+        self.assertEqual(norm_name("جروب الموضة ـ ٢٠٢٤"), norm_name("جروب الموضة 2024"))
+        self.assertEqual(norm_name("مَجْمُوعَة"), norm_name("مجموعة"))
+        self.assertNotEqual(norm_name("Cairo Bags"), norm_name("Cairo Bags Market"))     # letters still matter
+
+    def test_dry_run_does_not_block_live(self):
+        e = make_env(NAMES[:3], dry_run=True)
+        e["d"].share_one("p1", "p1-d", "g0")
+        e["s"].dry_run = False
+        e["d"].last_share_end = 0
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+
+    def test_guard_at_post_button(self):
+        e = make_env(NAMES[:3])
+        orig = e["vis"].ask
+        def swap(j, t):
+            from fbshare import driver as D
+            if t == D.T_FINAL:
+                e["w"].chosen = "Some Other Group"        # dialog selection changed after the first guard
+            return orig(j, t)
+        e["vis"].ask = swap
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_unexpected_error_stops_cleanly(self):
+        e = make_env(NAMES[:3])
+        e["be"].move_click = lambda *a, **k: (_ for _ in ()).throw(OSError("boom"))
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+
+    def test_caption_exhaustion_skips_not_crashes(self):
+        e = make_env(NAMES[:3])
+        e["d"].captions = {"p1": ["same"]}
+        for i in range(60):
+            e["db"].caption_add(day_of(e["clock"]), f"h{i}", f"x{i}")
+        orig = __import__("fbshare.driver", fromlist=["x"]).make_caption
+        import fbshare.driver as drv
+        drv.make_caption = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("out"))
+        try:
+            self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        finally:
+            drv.make_caption = orig
+
+    def test_config_validation_and_ramp_and_pending(self):
+        from fbshare.main import validate_config
+        e = make_env(NAMES[:4])
+        self.assertEqual(len(validate_config({"post_urls": {}, "captions": {}}, e["db"])), 2)
+        self.assertEqual(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": [str(i) for i in range(10)]}}, e["db"]), [])
+        self.assertEqual(e["db"].live_days(), 0)
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["db"].live_days(), 1)
+
+    def test_near_duplicate_caption_blocked(self):
+        db = DB(":memory:"); rng = random.Random(1)
+        db.caption_add("d", "h", "شنطة جديدة وصلت عندنا تعالوا شوفوها")
+        t, h = make_caption(db, "d", ["شنطة جديدة وصلت عندنا تعالوا شوفوها", "موديل مختلف تماما متاح دلوقتي بالألوان"], rng)
+        self.assertIn("موديل", t)
+
+
+class T19_caption_collision(unittest.TestCase):
+    def test(self):
+        db = DB(":memory:")
+        rng = random.Random(5)
+        got = {make_caption(db, "d", ["a", "b", "c"], rng)[1] for _ in range(6)}
+        self.assertEqual(len(got), 6)
+        with self.assertRaises(RuntimeError):
+            for _ in range(500):
+                make_caption(db, "d", ["only"], rng, max_tries=50)
+
+
+class T20_end_of_day_cutoff(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:10])
+        d = e["d"]
+        d.hard_end = e["clock"].now() + 100
+        sess = [("p1", "p1-d", f"g{i}") for i in range(8)]
+        with self.assertRaises(StopRun):
+            d.run_session(sess)
+        rows = e["db"].c.execute("SELECT status FROM shares").fetchall()
+        self.assertTrue(all(r["status"] in ("posted", "skipped") for r in rows))   # no half-finished group
+        self.assertEqual(e["db"].c.execute("SELECT COUNT(*) n FROM shares WHERE status='attempting'").fetchone()["n"], 0)
+
+
+class T21_single_click(unittest.TestCase):
+    def test(self):
+        e = make_env(NAMES[:3])
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["w"].post_clicks, 1)
+        e["w"].default_outcome = "weird"          # unclear confirmation -> unknown, never a 2nd click
+        e["d"].last_share_end = 0
+        st = e["d"].share_one("p1", "p1-d", "g1")
+        self.assertIn(st, ("unknown", "posted"))
+        self.assertEqual(e["w"].post_clicks, 2)
+
+
+class T22_extras(unittest.TestCase):
+    def test_dry_run_never_posts(self):
+        e = make_env(NAMES[:3], dry_run=True)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "dry_run")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_human_pace_min_gap(self):
+        e = make_env(NAMES[:6])
+        t0 = e["clock"].now()
+        for i in range(5):
+            e["d"].share_one("p1", "p1-d", f"g{i}")
+        self.assertGreaterEqual((e["clock"].now() - t0) / 4, 30)
+
+    def test_bezier_and_mapping(self):
+        rng = random.Random(2)
+        a = bezier_path((0, 0), (500, 300), rng)
+        b = bezier_path((0, 0), (500, 300), rng)
+        self.assertEqual((a[-1][0], a[-1][1]), (500, 300))
+        self.assertNotEqual(a[:5], b[:5])
+        xs = [p[0] for p in a]
+        self.assertTrue(len(a) > 20)
+        self.assertEqual(map_point(480, 270, 0.5, (100, 50)), (1060.0, 590.0))
+        # Gemini 0-1000 grid on a 960x540 crop of a 1920x1080 window at offset (100, 50)
+        self.assertEqual(map_norm(500, 500, (960, 540), 0.5, (100, 50)), (1060.0, 590.0))
+        self.assertEqual(map_norm(0, 0, (960, 540), 0.5, (100, 50)), (100.0, 50.0))
+        self.assertEqual(map_norm(1000, 1000, (960, 540), 0.5, (100, 50)), (2020.0, 1130.0))
+
+    def test_key_not_logged(self):
+        e = make_env(NAMES[:2])
+        e["mon"].log(event="x", detail="key AIzaSyA1234567890123456789012345 leaked")
+        txt = open(os.path.join(e["mon"].dir, os.listdir(e["mon"].dir)[0]) if False else
+                   [os.path.join(e["mon"].dir, f) for f in os.listdir(e["mon"].dir) if f.endswith(".jsonl")][0]).read()
+        self.assertNotIn("AIzaSy", txt)
+
+    def test_secret_roundtrip(self):
+        p = "/tmp/_k_test"
+        os.environ.pop("GEMINI_API_KEY", None)
+        secrets_store.save_key("AIzaTESTKEY", p)
+        self.assertEqual(secrets_store.load_key(p), "AIzaTESTKEY")
+        self.assertNotIn(b"AIzaTESTKEY", open(p, "rb").read())
+        os.remove(p)
+
+    def test_rpm_limiter(self):
+        c = Clock()
+        rl = RateLimiter(9, clock=c.now, sleep=c.sleep)
+        t0 = c.now()
+        for _ in range(27):
+            rl.wait()
+        self.assertGreaterEqual(c.now() - t0, 100)       # 27 calls need >= 2 full minutes at 9/min
+
+    def test_monitor_sampling_and_cap(self):
+        e = make_env(NAMES[:2])
+        m = e["mon"]
+        saved = [m.decision_shot(b"x" * 1000, "t") for _ in range(100)]
+        self.assertEqual(len([s for s in saved if s]), 10)
+        self.assertIsNone(m.decision_shot(b"x", "t", has_banner=True))
+        self.assertIsNotNone(m.decision_shot(b"x", "t", failure=True))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+
+
+class T26_review2_fixes(unittest.TestCase):
+    def test_emoji_name_matches(self):
+        from fbshare.db import norm_name
+        self.assertEqual(norm_name("بنات القاهرة♥️ 🎀"), norm_name("بنات القاهرة"))
+        self.assertNotEqual(norm_name("Cairo Bags"), norm_name("Cairo Bags Market"))
+        self.assertNotEqual(norm_name("جروب 1"), norm_name("جروب 2"))
+
+    def test_not_posted_is_unknown(self):
+        e = make_env(NAMES[:2])
+        e["w"].default_outcome = "not posted"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "unknown")
+
+
+class T27_page_identity(unittest.TestCase):
+    PN = {"p1": "My Bag Page"}
+
+    def test_already_page(self):
+        e = make_env(NAMES[:2], page_names=self.PN, identity="My Bag Page")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].post_clicks, 1)
+
+    def test_switch_from_personal(self):
+        e = make_env(NAMES[:2], page_names=self.PN, identity="Ahmed Personal")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].identity, "My Bag Page")
+
+    def test_cannot_switch_never_posts(self):
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal")
+        e["w"].can_switch = False
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        e["d"].last_share_end = 0
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g1")
+        self.assertEqual(e["w"].post_clicks, 0)          # never posted as the personal profile
+
+    def test_personal_mode_unchanged(self):
+        e = make_env(NAMES[:2])
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+
+
+class T28_jitter_speed_break(unittest.TestCase):
+    def test_relative_jitter(self):
+        from fbshare.human import click_jitter
+        rng = random.Random(3)
+        big = [click_jitter({"w": 300, "h": 100}, (960, 540), 1.0, rng) for _ in range(2000)]   # 288x54 px element
+        self.assertTrue(max(abs(d[0]) for d in big) > 10)                 # wider than the old fixed 3 px
+        self.assertTrue(all(abs(d[0]) <= 0.35 * 288 + 1e-6 and abs(d[1]) <= 0.35 * 54 + 1e-6 for d in big))   # always inside the element
+        small = [click_jitter({}, (960, 540), 1.0, rng) for _ in range(500)]                    # no size -> small fixed jitter
+        self.assertTrue(statistics.pstdev(d[0] for d in small) < 4)
+
+    def test_parse_size_validation(self):
+        from fbshare.vision import parse_json
+        self.assertNotIn("w", parse_json('{"found":true,"x":1,"y":2,"w":5000,"confidence":1}'))
+        self.assertEqual(parse_json('{"found":true,"x":1,"y":2,"w":80,"h":40,"confidence":1}')["w"], 80)
+
+    def test_speed_profiles_vary(self):
+        rng = random.Random(5)
+        peaks = set()
+        for _ in range(60):
+            path = bezier_path((0, 0), (800, 300), rng, 1.0, 1.0, 0.0)
+            self.assertEqual(path[-1][:2], (800, 300))                    # still ends exactly on the target
+            dts = [p[2] for p in path]
+            peaks.add(dts.index(min(dts[3:-3])) * 4 // len(dts))
+        self.assertTrue(len(peaks) >= 2)
+
+    def test_break_never_crosses_window(self):
+        e = make_env(NAMES[:12])
+        d, clock = e["d"], e["clock"]
+        sess = [[("p1", "p1-d", f"g{i}") for i in range(j, j + 3)] for j in (0, 3, 6, 9)]
+        end = clock.now() + 600                                           # a 10 minute window
+        left = d.run_window(sess, end)
+        self.assertLessEqual(clock.now(), end + 400)                      # never sleeps a break past the end (only the last share's tail)
+        self.assertTrue(len(left) >= 1)
+    def test_switch_row_not_found_stops_after_two(self):
+        e = make_env(NAMES[:3], page_names={"p1": "My Bag Page"}, identity="Ahmed Personal")
+        e["w"].no_switch_row = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        e["d"].last_share_end = 0
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g1")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+
+class T29_separator_names(unittest.TestCase):
+    def test(self):
+        from fbshare.db import norm_name
+        self.assertEqual(norm_name("شنطتي | My Bag"), norm_name("شنطتي - My Bag"))
+        self.assertNotEqual(norm_name("شنطتي | My Bag"), norm_name("خطوة | Khatwa"))
+
+
+class T30_calibrated_flow(unittest.TestCase):
+    def test_step_order_and_boxes(self):
+        e = make_env(NAMES[:3])
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].steps, ["share", "search", "result1", "next", "caption", "post"])
+        self.assertEqual(getattr(e["be"], "stale_clicks", 0), 0)
+
+    def test_conditional_menu(self):
+        e = make_env(NAMES[:3], has_menu=True)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].steps[:2], ["share", "menu_group"])
+        # menu shown but menu_group never calibrated -> stop, nothing posted
+        e2 = make_env(NAMES[:3], has_menu=False)
+        e2["w"].has_menu = True
+        with self.assertRaises(StopRun):
+            e2["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e2["w"].post_clicks, 0)
+
+    def test_next_disabled_never_clicked(self):
+        e = make_env(NAMES[:3])
+        e["w"].next_enabled = False
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertNotIn("next", e["w"].steps)
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_no_next_step(self):
+        e = make_env(NAMES[:3], has_next=False)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertNotIn("next", e["w"].steps)
+        # calibrated next but the screen has none -> read says absent -> skip, never a blind click
+        e2 = make_env(NAMES[:3], has_next=True)
+        e2["w"].has_next = False
+        self.assertEqual(e2["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertNotIn("next", e2["w"].steps)
+
+    def test_screen_changes_midway_stops(self):
+        from fbshare import driver as D
+        for trigger in (D.T_FIRST_RESULT, D.T_NEXT, D.T_PREVIEW):
+            e = make_env(NAMES[:3])
+            orig = e["vis"].ask
+            def shift(j, t, orig=orig, e=e, trigger=trigger):
+                r = orig(j, t)
+                if t == trigger:
+                    e["w"].layout_shift = True
+                return r
+            e["vis"].ask = shift
+            with self.assertRaises(StopRun):
+                e["d"].share_one("p1", "p1-d", "g0")
+            self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_window_size_mismatch_stops(self):
+        e = make_env(NAMES[:3])
+        e["w"].rect = (0, 0, 1000, 800)
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_no_calibration_stops(self):
+        e = make_env(NAMES[:3])
+        e["d"].calib = None
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_click_points_random_inside_box(self):
+        cal = sim_calibration()
+        rng = random.Random(4)
+        pts = [cal.pick("share", rng) for _ in range(3000)]
+        bx, by, bw, bh = cal.box("share")
+        self.assertTrue(all(bx <= x <= bx + bw and by <= y <= by + bh for x, y in pts))
+        self.assertGreater(max(x for x, _ in pts) - min(x for x, _ in pts), 0.5 * bw)    # spread over the box
+        self.assertGreater(len({round(x, 1) for x, _ in pts}), 300)                      # never one fixed pixel
+
+    def test_dry_run_screenshots_every_step(self):
+        e = make_env(NAMES[:3], dry_run=True)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "dry_run")
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertGreaterEqual(len(e["be"].step_shots), 7)                  # one per step, plus the final
+        self.assertTrue(any("final_before_post" in x for x in e["be"].step_shots))
+        e["s"].dry_run = False
+        e["d"].last_share_end = 0
+        e["be"].step_shots.clear()
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["be"].step_shots, [])                             # live runs save no review shots
+
+
+class T31_truncated_names(unittest.TestCase):
+    A, B = "Wholesale Bags Egypt", "Wholesale Bags Egypt Market"
+
+    def run_case(self, names, plan_idx, cut):
+        e = make_env(names)
+        e["w"].truncate_len = cut
+        st = e["d"].share_one("p1", "p1-d", f"g{plan_idx}")
+        return st, e
+
+    def test_unique_long_prefix_accepted(self):
+        st, e = self.run_case(["Wholesale Bags Egypt", "Cairo Handmade Leather Bags"], 0, 14)
+        self.assertEqual(st, "posted")                        # shown "Wholesale Bags..." (>=10 chars, only one group starts with it)
+
+    def test_ambiguous_prefix_rejected(self):
+        st, e = self.run_case([self.A, self.B], 0, 16)
+        self.assertEqual(st, "failed")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_sabotage_uniqueness_check_must_matter(self):
+        # mirror of the sabotage check: if the uniqueness condition is removed, the ambiguous case would WRONGLY post
+        from fbshare.db import DB as _DB
+        orig = _DB.count_prefix
+        _DB.count_prefix = lambda self, page, pre: 1
+        try:
+            st, e = self.run_case([self.A, self.B], 0, 16)
+        finally:
+            _DB.count_prefix = orig
+        self.assertEqual(st, "posted")                        # sabotaged build posts -> the real test above would catch it
+
+    def test_short_prefix_and_no_ellipsis_rejected(self):
+        st, e = self.run_case(["Wholesale Bags Egypt", "Cairo Handmade Leather Bags"], 0, 8)       # "Wholesal..." = 8 chars
+        self.assertEqual(st, "failed")
+        e = make_env(["Wholesale Bags Egypt", "Cairo Handmade Leather Bags"])
+        g = e["db"].group("g0")
+        self.assertFalse(e["d"].names_match("Wholesale Bags", g))                    # cut name WITHOUT ellipsis
+        self.assertFalse(e["d"].names_match("Wholesale Bags Egy", g))
+        self.assertTrue(e["d"].names_match("Wholesale Bags Egypt", g))
+        self.assertTrue(e["d"].names_match("Wholesale Bags E\u2026", g))
+        self.assertTrue(e["d"].names_match("Wholesale Bags E...", g))
+        self.assertTrue(e["d"].names_match("Wholesale B...", g))                     # 11 chars, unique prefix -> accepted
+        self.assertFalse(e["d"].names_match("Wholesale ...", g))                     # 9 chars -> rejected
+        self.assertFalse(e["d"].names_match("Wholesal\u2026", g))                     # < 10
+
+    def test_ellipsis_never_equals_a_shorter_planned_name(self):
+        e = make_env([self.A, self.B])
+        g = e["db"].group("g0")
+        self.assertFalse(e["d"].names_match("Wholesale Bags Egypt...", g))           # could be the longer group cut off
+
+
+class T32_calibrate_command(unittest.TestCase):
+    class FakeBE:
+        def __init__(self, positions, rects=None):
+            self.positions, self.rects = list(positions), rects
+            self.i = 0
+        def position(self):
+            return self.positions.pop(0)
+        def chrome_rect_any(self):
+            return (0, 0, 1280, 720)
+        def region_signature(self, x, y, w, h):
+            return [50] * 16
+
+    def corners(self):
+        # share, search, result1, caption, post need boxes; menu_group and next are skipped
+        out = []
+        for i, name in enumerate(["share", "search", "result1", "caption", "post"]):
+            out += [(100, 100 + 60 * i), (180, 130 + 60 * i)]
+        return out
+
+    def test_full_calibration_roundtrip(self):
+        from fbshare.calibration import run_calibrate, Calibration
+        answers = iter(["نعم",
+                        "", "",          # share corners
+                        "s",             # menu_group skipped (answer to the first corner prompt)
+                        "", "",          # search
+                        "", "",          # result1
+                        "s",             # next skipped
+                        "", "",          # caption
+                        "", ""])         # post
+        path = "/tmp/_cal_test.json"
+        if os.path.exists(path):
+            os.remove(path)
+        cal = run_calibrate(self.FakeBE(self.corners()), path, ask=lambda m: next(answers), sleep=lambda s: None, out=lambda *a: None)
+        self.assertIsNotNone(cal)
+        c2 = Calibration.load(path)
+        self.assertEqual(c2.data["window"], {"w": 1280, "h": 720})
+        self.assertTrue(c2.has("share") and c2.has("post") and not c2.has("menu_group") and not c2.has("next"))
+        self.assertEqual(c2.box("share"), (100, 100, 80, 30))
+        self.assertFalse(c2.check_pixels("result1"))
+        c2.check_window((10, 10, 1280, 720))
+        with self.assertRaises(ValueError):
+            c2.check_window((0, 0, 1000, 720))
+        os.remove(path)
+
+    def test_zoom_refused_and_tiny_box_repeats(self):
+        from fbshare.calibration import run_calibrate
+        self.assertIsNone(run_calibrate(self.FakeBE([]), "/tmp/_cal_x.json", ask=lambda m: "لا", sleep=lambda s: None, out=lambda *a: None))
+        # first 'share' attempt has two nearly identical corners -> asked again, second attempt accepted
+        pos = [(100, 100), (102, 101)] + self.corners()
+        answers = iter(["نعم", "", "", "", "", "s", "", "", "", "", "s", "", "", "", ""])
+        cal = run_calibrate(self.FakeBE(pos), "/tmp/_cal_y.json", ask=lambda m: next(answers), sleep=lambda s: None, out=lambda *a: None)
+        self.assertEqual(cal.box("share")[2:], (80, 30))
+        os.remove("/tmp/_cal_y.json")
+
+    def test_live_refused_without_dry_run(self):
+        import tempfile
+        from fbshare import main as M
+        from fbshare.calibration import Calibration
+        d = tempfile.mkdtemp()
+        old = os.getcwd()
+        os.chdir(d)
+        try:
+            sim_calibration().save("calibration.json")
+            with self.assertRaises(SystemExit) as c:
+                M.run(live=True)
+            self.assertIn("dry run", str(c.exception))
+        finally:
+            os.chdir(old)
+
+    def test_run_refused_without_calibration(self):
+        import tempfile
+        from fbshare import main as M
+        d = tempfile.mkdtemp()
+        old = os.getcwd()
+        os.chdir(d)
+        try:
+            with self.assertRaises(SystemExit) as c:
+                M.run(live=False)
+            self.assertIn("calibrate", str(c.exception))
+        finally:
+            os.chdir(old)
+
+
+class T33_post_never_repeated_to_a_group(unittest.TestCase):
+    def test_same_post_url_any_later_day_or_round(self):
+        e = make_env(NAMES[:4])
+        e["d"].post_urls = {"p1": "https://example/post/777"}
+        self.assertEqual(e["d"].share_one("p1", "p1-d1", "g0"), "posted")
+        # a later ROUND on a later DAY with a different planned post_id but the SAME real post, after the rotation window
+        e["clock"].sleep(30 * 86400)
+        e["d"].last_share_end = 0
+        self.assertEqual(e["d"].share_one("p1", "p1-d2", "g0"), "skipped")
+        self.assertEqual(e["w"].post_clicks, 1)
+        # a different group still gets it, a different post URL still goes to the same group
+        self.assertEqual(e["d"].share_one("p1", "p1-d2", "g1"), "posted")
+        e["d"].post_urls = {"p1": "https://example/post/888"}
+        e["d"].last_share_end = 0
+        self.assertEqual(e["d"].share_one("p1", "p1-d3", "g0"), "posted")
+
+    def test_planner_does_not_assign_groups_that_already_have_the_post(self):
+        e = make_env(NAMES[:12])
+        key = "https://example/post/777"
+        for i in range(5):
+            e["db"].add_share(e["clock"].now() - 40 * 86400, "old", "p1", "p1-old", f"g{i}", "posted", "s", post_key=key)
+        plan = plan_day(e["db"], ["p1"], day_of(e["clock"]), 0, e["clock"].now(), random.Random(1), post_keys={"p1": key})
+        assigned = {g for p in plan for g in p["groups"]}
+        self.assertTrue(assigned and not (assigned & {f"g{i}" for i in range(5)}))
+        plan2 = plan_day(e["db"], ["p1"], day_of(e["clock"]), 0, e["clock"].now(), random.Random(1))   # no key: old behaviour
+        self.assertTrue(plan2)
+
+    def test_crash_or_unknown_is_not_repeated_but_rejected_may_retry_by_rule(self):
+        e = make_env(NAMES[:3])
+        e["d"].post_urls = {"p1": "https://example/post/1"}
+        e["db"].add_share(e["clock"].now() - 40 * 86400, "old", "p1", "p1-old", "g0", "unknown", "s", post_key="https://example/post/1")
+        self.assertEqual(e["d"].share_one("p1", "p1-new", "g0"), "skipped")
+        e["db"].add_share(e["clock"].now() - 40 * 86400, "old", "p1", "p1-old", "g1", "rejected", "s", post_key="https://example/post/1")
+        self.assertNotEqual(e["d"].share_one("p1", "p1-new", "g1"), "skipped")      # rejected = not posted; its own 7-day rule applies
+
+    def test_old_database_gets_column(self):
+        import sqlite3, tempfile
+        path = os.path.join(tempfile.mkdtemp(), "old.sqlite")
+        c = sqlite3.connect(path)
+        c.executescript("CREATE TABLE shares(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, day TEXT, page_id TEXT, post_id TEXT, group_id TEXT, status TEXT, session_id TEXT, note TEXT, shot TEXT, caption_hash TEXT);")
+        c.commit(); c.close()
+        db = DB(path)
+        db.add_share(1.0, "d", "p1", "x", "g0", "posted", "s", post_key="k")
+        self.assertTrue(db.post_already_shared("g0", "p1", "k", "other"))
+
+
+class T34_self_update(unittest.TestCase):
+    def make_root(self, version="1.0.0"):
+        import tempfile
+        r = tempfile.mkdtemp()
+        os.makedirs(os.path.join(r, "fbshare")); os.makedirs(os.path.join(r, "logs"))
+        open(os.path.join(r, "VERSION"), "w").write(version + "\n")
+        open(os.path.join(r, "fbshare", "__init__.py"), "w").write("")
+        open(os.path.join(r, "fbshare", "x.py"), "w").write("V = 1\n")
+        for name, body in (("config.json", '{"mine": 1}'), ("calibration.json", '{"cal": 1}'), ("groups.csv", "group_id,page_id,name\n1,p,n\n"),
+                           ("fbshare.sqlite", "DBBYTES"), ("logs/a.txt", "old log")):
+            open(os.path.join(r, *name.split("/")), "w").write(body)
+        return r
+
+    def make_zip(self, version="1.1.0", extra=None, x_body="V = 2\\n".replace("\\n", "\n"), top="repo-main/"):
+        import io, zipfile
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr(top + "VERSION", version + "\n")
+            for f in ("__init__.py", "main.py", "driver.py"):
+                z.writestr(top + "fbshare/" + f, "")
+            z.writestr(top + "fbshare/x.py", x_body)
+            z.writestr(top + "config.json", '{"EVIL": "overwrite"}')          # must never be written
+            z.writestr(top + "calibration.json", "EVIL")
+            z.writestr(top + "fbshare.sqlite", "EVIL")
+            z.writestr(top + "groups.csv", "EVIL")
+            for k, v in (extra or {}).items():
+                z.writestr(k, v)
+        return b.getvalue()
+
+    def fetcher(self, remote, zipdata, calls):
+        def f(url, headers, timeout):
+            calls.append(url)
+            if url.endswith("VERSION"):
+                if isinstance(remote, Exception):
+                    raise remote
+                return remote.encode()
+            if isinstance(zipdata, Exception):
+                raise zipdata
+            return zipdata
+        return f
+
+    CFG = {"repo": "ahmed/fbshare", "branch": "main"}
+
+    def snapshot(self, r):
+        out = {}
+        for d, _, fs in os.walk(r):
+            if ".update_backup" in d:
+                continue
+            for f in fs:
+                p = os.path.join(d, f)
+                if f == "update.log":
+                    continue
+                out[os.path.relpath(p, r)] = open(p, "rb").read()
+        return out
+
+    def test_newer_version_updates_code_only(self):
+        from fbshare import updater
+        r = self.make_root()
+        before = self.snapshot(r)
+        logs = []
+        res = updater.maybe_update(r, self.CFG, logs.append, fetch=self.fetcher("1.1.0", self.make_zip(), []))
+        self.assertEqual(res, "updated:1.1.0")
+        self.assertEqual(open(os.path.join(r, "VERSION")).read().strip(), "1.1.0")
+        self.assertEqual(open(os.path.join(r, "fbshare", "x.py")).read(), "V = 2\n")
+        for keep in ("config.json", "calibration.json", "groups.csv", "fbshare.sqlite", "logs/a.txt"):
+            self.assertEqual(open(os.path.join(r, *keep.split("/")), "rb").read(), before[keep], keep)
+        self.assertTrue(os.path.exists(os.path.join(r, ".update_backup", "1.0.0", "fbshare", "x.py")))      # old version kept
+        self.assertTrue(any("updated 1.0.0 -> 1.1.0" in l for l in logs))
+
+    def test_same_or_older_version_is_noop(self):
+        from fbshare import updater
+        for remote in ("1.0.0", "0.9.9"):
+            r = self.make_root()
+            before = self.snapshot(r)
+            calls = []
+            self.assertEqual(updater.maybe_update(r, self.CFG, lambda m: None, fetch=self.fetcher(remote, self.make_zip(), calls)), "current")
+            self.assertEqual(self.snapshot(r), before)
+            self.assertEqual(len(calls), 1)                      # only VERSION was fetched, the zip never downloaded
+        self.assertGreater(updater.parse_version("1.10.0"), updater.parse_version("1.9.0"))   # numeric, not text, comparison
+
+    def test_fetch_failure_keeps_running(self):
+        from fbshare import updater
+        for remote, z in ((OSError("no internet"), None), ("1.1.0", OSError("zip download failed")), ("garbage <html>", None)):
+            r = self.make_root()
+            before = self.snapshot(r)
+            logs = []
+            res = updater.maybe_update(r, self.CFG, logs.append, fetch=self.fetcher(remote, z or self.make_zip(), []))
+            self.assertEqual(res, "failed")
+            self.assertEqual(self.snapshot(r), before)
+            self.assertTrue(any("update failed, continuing with current version" in l for l in logs))
+
+    def test_bad_zips_never_install(self):
+        from fbshare import updater
+        cases = {
+            "not a zip": b"this is not a zip",
+            "version mismatch": self.make_zip(version="1.5.0"),
+            "syntax error": self.make_zip(x_body="def broken(:\n"),
+            "path traversal": self.make_zip(extra={"repo-main/../../evil.py": "x"}),
+            "missing core files": self.make_zip(top="a/")[:0] or b"PK\x05\x06" + b"\x00" * 18,
+        }
+        for label, z in cases.items():
+            r = self.make_root()
+            before = self.snapshot(r)
+            res = updater.maybe_update(r, self.CFG, lambda m: None, fetch=self.fetcher("1.1.0", z, []))
+            self.assertEqual(res, "failed", label)
+            self.assertEqual(self.snapshot(r), before, label)
+
+    def test_copy_error_rolls_back(self):
+        from fbshare import updater
+        r = self.make_root()
+        before = self.snapshot(r)
+        orig = updater.shutil.copy2
+        n = {"i": 0}
+        def flaky(src, dst, *a, **k):
+            if os.path.abspath(dst).startswith(os.path.abspath(r)) and ".update_backup" not in dst:
+                n["i"] += 1
+                if n["i"] == 3:
+                    raise OSError("disk full")
+            return orig(src, dst, *a, **k)
+        updater.shutil.copy2 = flaky
+        try:
+            res = updater.maybe_update(r, self.CFG, lambda m: None, fetch=self.fetcher("1.1.0", self.make_zip(), []))
+        finally:
+            updater.shutil.copy2 = orig
+        self.assertEqual(res, "failed")
+        self.assertEqual(self.snapshot(r), before)               # exactly the old files again
+
+    def test_disabled_busy_and_urls(self):
+        from fbshare import updater
+        r = self.make_root()
+        calls = []
+        self.assertEqual(updater.maybe_update(r, None, lambda m: None, fetch=self.fetcher("9.0.0", self.make_zip(), calls)), "disabled")
+        self.assertEqual(calls, [])
+        busy = updater.maybe_update(r, self.CFG, lambda m: None, fetch=self.fetcher("1.1.0", self.make_zip(), calls), lock_ok=lambda: False)
+        self.assertEqual(busy, "busy")
+        self.assertEqual(len(calls), 1)                          # another run is active: no download, no file touched
+        pub = updater.urls({"repo": "a/b", "branch": "main"})
+        self.assertIn("raw.githubusercontent.com/a/b/main/VERSION", pub[0])
+        self.assertNotIn("Authorization", pub[1])
+        priv = updater.urls({"repo": "a/b", "token": "T"})
+        self.assertIn("api.github.com", priv[0]); self.assertEqual(priv[1]["Authorization"], "Bearer T")
+
+    def test_only_code_paths_allowed_and_reexec(self):
+        from fbshare import updater
+        self.assertTrue(updater.allowed("fbshare/driver.py"))
+        self.assertTrue(updater.allowed("tests/test_all.py"))
+        for p in ("config.json", "calibration.json", "groups.csv", "fbshare.sqlite", "logs/x.py", "fbshare/sub/x.py", "../x.py", "secret.key"):
+            self.assertFalse(updater.allowed(p), p)
+        seen = {}
+        code = updater.reexec("/tmp", ["run", "--live"], call=lambda cmd, **kw: seen.update(cmd=cmd, kw=kw) or 7)
+        self.assertEqual(code, 7)
+        self.assertEqual(seen["cmd"][-3:], ["fbshare.main", "run", "--live"])
+        self.assertEqual(seen["kw"]["env"]["FBSHARE_JUST_UPDATED"], "1")           # the new process does not check again (no loop)

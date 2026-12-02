@@ -1,0 +1,190 @@
+"""Entry point (runs on Ahmed's Windows laptop).
+  python -m fbshare.main setup-key      # paste the Gemini key once (hidden input, DPAPI-encrypted)
+  python -m fbshare.main import groups.csv   # columns: group_id,page_id,name
+  python -m fbshare.main lists          # export accepted_groups.csv, rejected_groups.csv, pending_groups.csv
+  python -m fbshare.main add-key        # add a second key (separate project)
+  python -m fbshare.main resolve GROUP_ID posted|rejected   # settle a pending group after checking it by hand
+  python -m fbshare.main calibrate     # ONCE: record the click boxes (mandatory before run)
+  python -m fbshare.main update        # check for a newer version now (also happens automatically before every run)
+  python -m fbshare.main run [--live]   # default is DRY RUN: moves and checks, stops before the final Post click
+"""
+import csv
+import json
+import random
+import sys
+import time
+from datetime import datetime, timedelta
+
+from .config import Settings
+from .db import DB
+from .driver import Driver, StopRun
+from .monitor import Monitor
+from .planner import plan_day, interleave_sessions
+from .schedule import make_windows
+from .variation import next_run
+from . import secrets_store
+from . import updater
+from .calibration import Calibration, run_calibrate
+
+
+def load_cfg(path="config.json"):
+    try:
+        return json.load(open(path, encoding="utf-8"))
+    except FileNotFoundError:
+        return {"pages": ["page1", "page2", "page3", "page4"], "post_urls": {}, "captions": {}}
+
+
+def export_lists(db):
+    for name, rows in (("accepted_groups.csv", db.accepted_list()), ("rejected_groups.csv", db.rejected_list()),
+                       ("pending_groups.csv", db.pending_list())):
+        with open(name, "w", newline="", encoding="utf-8-sig") as f:
+            if rows:
+                w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+                w.writeheader(); w.writerows(rows)
+    print("wrote accepted_groups.csv and rejected_groups.csv")
+
+
+def acquire_lock(path="fbshare.lock"):
+    """Only one instance may run (two instances could post to the same groups). Raises if another one holds the lock."""
+    fh = open(path, "w")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit("Another fbshare run is already active. Not starting.")
+    return fh
+
+
+def validate_config(cfg, db, min_variants=10):
+    """Fail fast: every page that has groups needs a post URL and enough caption variants."""
+    problems = []
+    pages = {r["page_id"] for r in db.c.execute("SELECT DISTINCT page_id FROM groups")}
+    for p in pages:
+        if not (cfg.get("post_urls", {}).get(p) or "").startswith("http"):
+            problems.append(f"page {p}: missing post URL in config.json")
+        if len(cfg.get("captions", {}).get(p) or []) < min_variants:
+            problems.append(f"page {p}: needs at least {min_variants} caption phrasings")
+    return problems
+
+
+def pillow_shrink(width=480, quality=60):
+    def f(jpeg):
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(jpeg)).convert("RGB")
+        im = im.resize((width, max(1, int(im.height * width / im.width))), Image.LANCZOS)
+        b = io.BytesIO(); im.save(b, "JPEG", quality=quality)
+        return b.getvalue()
+    return f
+
+
+def run(live=False):
+    from .vision import GeminiVision
+    from .human import PyAutoGuiBackend
+    s = Settings()
+    s.dry_run = not live
+    cfg = load_cfg()
+    try:
+        calib = Calibration.load(s.calibration_path)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if calib is None:
+        raise SystemExit("No calibration.json. Run first:  python -m fbshare.main calibrate")
+    lock = acquire_lock()
+    db = DB(s.db_path)
+    if live and db.c.execute("SELECT COUNT(*) n FROM shares WHERE status='dry_run'").fetchone()["n"] == 0:
+        raise SystemExit("Refusing --live: no completed dry run yet. Run without --live first and review the screenshots in dryrun_shots/.")
+    problems = validate_config(cfg, db)
+    if problems:
+        raise SystemExit("Config problems:\n - " + "\n - ".join(problems))
+    crashed = db.recover_crashed()
+    if crashed:
+        print("Groups left unverified by a crash (will NOT be re-posted automatically):", crashed)
+    rng = random.Random()
+    mon = Monitor(s.log_dir, s, shrink=pillow_shrink(s.monitor_width, s.monitor_quality))
+    vis = GeminiVision(db, s, secrets_store.load_keys)
+    be = PyAutoGuiBackend(rng)
+    cooldown = db.get_meta("cooldown_until")
+    if cooldown and time.time() < float(cooldown):
+        print("In cooldown after a block until", datetime.fromtimestamp(float(cooldown))); return
+    day = datetime.now().strftime("%Y-%m-%d")
+    day_index = db.live_days() if live else 0          # the ramp follows real posting days, not the calendar
+    profile = "per-window"            # a fresh behaviour profile is drawn at the start of every window
+    d = Driver(db, s, be, vis, mon, rng=rng, captions=cfg.get("captions", {}), post_urls=cfg.get("post_urls", {}), page_names=cfg.get("page_names", {}), calib=calib)
+    d.params = None
+    plan = plan_day(db, cfg["pages"], day, day_index, time.time(), rng, cycle_days=s.cycle_days, post_keys=cfg.get("post_urls", {}))
+    sessions = interleave_sessions(plan, rng, s.session_size)
+    prev = json.loads(db.get_meta("prev_window_starts") or "[]")
+    wins = make_windows(rng, s.window_total_hours, s.day_start_hour, s.day_end_hour, prev)
+    db.set_meta("prev_window_starts", json.dumps([w[0] for w in wins]))
+    mon.log(event="day_plan", day=day, profile=profile, windows=[(round(w[0]), round(w[1]), w[2]) for w in wins],
+            sessions=[len(x) for x in sessions], dry_run=s.dry_run)
+    midnight = datetime.strptime(day, "%Y-%m-%d").timestamp()
+    d.hard_end = midnight + s.day_end_hour * 3600
+    try:
+        for (start_min, dur, kind) in wins:
+            t_start = midnight + start_min * 60
+            while time.time() < t_start:
+                time.sleep(min(60, t_start - time.time()))
+            profile, d.params = next_run(db, rng, f"run-{int(time.time())}", day)     # a new behaviour profile per window
+            sessions = d.run_window(sessions, t_start + dur * 60)
+            if not sessions:
+                break
+    except Exception as e:                    # anything outside share_one (FailSafe while scrolling, planning errors): stop cleanly
+        if not isinstance(e, StopRun):
+            mon.log(event="run_stopped", reason=f"unexpected {type(e).__name__}")
+            print("STOPPED: unexpected", type(e).__name__)
+        else:
+            mon.log(event="run_stopped", reason=e.reason)
+        if isinstance(e, StopRun):
+            if e.cooldown_hours:
+                db.set_meta("cooldown_until", time.time() + e.cooldown_hours * 3600)
+            print("STOPPED:", e.reason)
+    finally:
+        mon.daily_summary(db, day)
+        export_lists(db)
+
+
+if __name__ == "__main__":
+    import os
+    a = sys.argv[1:] or ["run"]
+    if a[0] == "import" and len(a) > 1:
+        a[1] = os.path.abspath(a[1])
+    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))    # db, lock, logs and exported lists always live in one folder
+    root = os.getcwd()
+    if a[0] in ("run", "update") and not os.environ.get("FBSHARE_JUST_UPDATED"):
+        def _lock_free():
+            try:
+                fh = acquire_lock()
+            except SystemExit:
+                return False
+            fh.close()
+            return True
+        res = updater.maybe_update(root, load_cfg().get("update"), updater.make_logger(root), lock_ok=_lock_free)
+        if res.startswith("updated"):
+            sys.exit(updater.reexec(root, a))        # the new version takes over from here; never mid-run
+        if a[0] == "update":
+            sys.exit(0)
+    if a[0] == "setup-key":
+        secrets_store.prompt_and_save()
+    elif a[0] == "import":
+        db = DB(Settings().db_path)
+        db.import_groups(list(csv.DictReader(open(a[1], encoding="utf-8-sig"))))
+        print("imported")
+    elif a[0] == "add-key":
+        secrets_store.prompt_and_save(add=True)
+    elif a[0] == "resolve":            # python -m fbshare.main resolve <group_id> posted|rejected   (after checking a pending group)
+        db = DB(Settings().db_path)
+        db.resolve_pending(a[1], a[2], time.time(), Settings().reject_retry_days)
+        print("ok")
+    elif a[0] == "lists":
+        export_lists(DB(Settings().db_path))
+    elif a[0] == "calibrate":
+        from .human import PyAutoGuiBackend
+        run_calibrate(PyAutoGuiBackend(random.Random()), Settings().calibration_path)
+    elif a[0] == "run":
+        run(live="--live" in a)

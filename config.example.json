@@ -1,0 +1,7 @@
+{
+  "pages": ["mybag"],
+  "page_names": {"mybag": "شنطتي | My Bag"},
+  "post_urls": {"mybag": "https://www.facebook.com/<PAGE>/posts/<POST_ID>"},
+  "captions": {"mybag": ["PUT AT LEAST 10 DIFFERENT CAPTION PHRASINGS HERE"]},
+  "update": {"repo": "YOUR_GITHUB_USER/fbshare", "branch": "main"}
+}
