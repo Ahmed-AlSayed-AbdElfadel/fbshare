@@ -64,11 +64,17 @@ PLACEHOLDER_RE = re.compile(r"<[^>\n]{1,40}>|PLACEHOLDER|TELEGRAM_LINK|PUT AT LE
 
 
 def validate_config(cfg, db, min_variants=1, live=False):
-    """Fail fast: every page that has groups needs a post URL and at least one caption (1 = one fixed caption).
+    """Fail fast: every page that has groups needs a post URL, at least one caption (1 = one fixed caption) and a page identity name.
+    The identity guard never silently turns off: a missing or misspelled page_names entry is an error. Running as the personal
+    profile must be asked for explicitly with "personal_profile_pages": ["page"].
     Live runs also refuse a caption that still holds a placeholder (e.g. the Telegram link not filled in yet)."""
     problems = []
     pages = {r["page_id"] for r in db.c.execute("SELECT DISTINCT page_id FROM groups")}
-    for p in pages:
+    names = cfg.get("page_names") or {}
+    personal = set(cfg.get("personal_profile_pages") or [])
+    for p in sorted(pages | set(cfg.get("pages") or [])):
+        if p not in pages:
+            continue
         if not (cfg.get("post_urls", {}).get(p) or "").startswith("http"):
             problems.append(f"page {p}: missing post URL in config.json")
         caps = cfg.get("captions", {}).get(p) or []
@@ -76,7 +82,25 @@ def validate_config(cfg, db, min_variants=1, live=False):
             problems.append(f"page {p}: needs at least {min_variants} non-empty caption(s)")
         elif live and any(PLACEHOLDER_RE.search(c) for c in caps):
             problems.append(f"page {p}: a caption still contains a placeholder (is the Telegram link filled in?)")
+        if p in personal:
+            continue
+        if not (isinstance(names.get(p), str) and names[p].strip()):
+            problems.append(f"page {p}: no page_names entry (the exact Facebook name of the page). Without it the identity guard would be off. "
+                            f"To really post as the personal profile add \"{p}\" to \"personal_profile_pages\".")
+    for k in names:
+        if k not in pages:
+            problems.append(f"page_names has '{k}' but no group list uses that page id (misspelled? pages with groups: {', '.join(sorted(pages))})")
+    for k in personal:
+        if k not in pages:
+            problems.append(f"personal_profile_pages has '{k}' but no group list uses that page id")
     return problems
+
+
+def require_dry_run(db, calib):
+    """--live is allowed only after a dry run that reached the final screen with the CURRENT calibration (same boxes and window size)."""
+    if db.get_meta(f"dryrun:{calib.fingerprint()}") is None:
+        raise SystemExit("Refusing --live: no completed dry run for the CURRENT calibration. Run without --live and review "
+                         "the screenshots in dryrun_shots/. (A new calibration needs a new dry run.)")
 
 
 def pillow_shrink(width=480, quality=60):
@@ -104,8 +128,8 @@ def run(live=False):
         raise SystemExit("No calibration.json. Run first:  python -m fbshare.main calibrate")
     lock = acquire_lock()
     db = DB(s.db_path)
-    if live and db.c.execute("SELECT COUNT(*) n FROM shares WHERE status='dry_run'").fetchone()["n"] == 0:
-        raise SystemExit("Refusing --live: no completed dry run yet. Run without --live first and review the screenshots in dryrun_shots/.")
+    if live:
+        require_dry_run(db, calib)
     problems = validate_config(cfg, db, live=live)
     if problems:
         raise SystemExit("Config problems:\n - " + "\n - ".join(problems))

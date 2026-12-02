@@ -270,6 +270,8 @@ class Driver:
             self.sleep(gap - elapsed)
         if self.hard_end and self.clock() > self.hard_end:
             raise StopRun("end of day cutoff reached")   # no half-finished group is ever started (T20)
+        if self.window_end and self.clock() > self.window_end:
+            return self._skip(base, "skipped", "window ended while waiting for the gap")
 
         sid = None
         try:
@@ -358,6 +360,8 @@ class Driver:
             if self.s.dry_run:
                 self.esc(3)
                 self._done(None, base, "dry_run", "dry run: stopped before Post", chash)
+                if self.calib is not None:                       # remember WHICH calibration this dry run proved
+                    self.db.set_meta(f"dryrun:{self.calib.fingerprint()}", self.clock())
                 return "dry_run"
             if self.rect() != shot_rect:
                 raise SkipGroup("failed", "window moved before Post click")
@@ -373,7 +377,7 @@ class Driver:
                 status = "rejected"
             elif st == "pending_notice" or "pending" in txt:
                 status = "pending"
-            elif re.search(r"\b(not|n't|un|never)\s*posted", txt):
+            elif re.search(r"(n't|\bnot|\bnever|\bun)\s*(be\s+|been\s+)?posted", txt):
                 status = "unknown"
             elif "posted" in txt:
                 status = "posted"

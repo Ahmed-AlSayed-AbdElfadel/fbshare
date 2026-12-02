@@ -54,6 +54,11 @@ class Calibration:
             json.dump(self.data, f, ensure_ascii=False, indent=1)
         os.replace(tmp, path)
 
+    def fingerprint(self):
+        """Stable id of THIS calibration (boxes, fingerprints, window size). A new calibration = a new id."""
+        import hashlib
+        return hashlib.sha256(json.dumps(self.data, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
     # ---- queries
     def has(self, name):
         return name in self.data["points"]

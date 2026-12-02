@@ -71,8 +71,9 @@ class DB:
                 "INSERT OR IGNORE INTO groups(group_id,page_id,name,name_norm) VALUES(?,?,?,?)",
                 (gid, r["page_id"], r["name"], norm_name(r["name"])))
         # flag identical names (can't be told apart in the share dialog)
-        self.c.execute("""UPDATE groups SET status='ambiguous' WHERE status='active' AND name_norm IN
-                          (SELECT name_norm FROM groups GROUP BY name_norm HAVING COUNT(*)>1)""")
+        self.c.execute("""UPDATE groups SET status='ambiguous' WHERE status='active' AND EXISTS
+                          (SELECT 1 FROM groups g2 WHERE g2.page_id=groups.page_id AND g2.name_norm=groups.name_norm
+                           AND g2.group_id<>groups.group_id)""")     # same normalized name inside ONE page (other pages do not matter)
         self.c.commit()
 
     def count_prefix(self, page_id, prefix_norm):
@@ -127,13 +128,14 @@ class DB:
         self.c.commit()
 
     def record_posted(self, gid, now, pending=False):
-        self.c.execute("UPDATE groups SET last_posted_at=?, post_count=post_count+1, accepted=?, status=? WHERE group_id=?",
-                       (now, 0 if pending else 1, "pending" if pending else "active", gid))
+        self.c.execute("UPDATE groups SET last_posted_at=?, post_count=post_count+1, accepted=?, status=?, "
+                       "reject_count=CASE WHEN ? THEN reject_count ELSE 0 END WHERE group_id=?",
+                       (now, 0 if pending else 1, "pending" if pending else "active", 1 if pending else 0, gid))      # a real success clears the strike
         self.c.commit()
 
     def resolve_pending(self, gid, outcome, now, retry_days):
         if outcome == "posted":
-            self.c.execute("UPDATE groups SET status='active', accepted=1 WHERE group_id=?", (gid,))
+            self.c.execute("UPDATE groups SET status='active', accepted=1, reject_count=0 WHERE group_id=?", (gid,))
             self.c.commit()
         elif outcome == "rejected":
             self.record_rejection(gid, now, retry_days)

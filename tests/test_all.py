@@ -442,8 +442,8 @@ class T26_more(unittest.TestCase):
     def test_config_validation_and_ramp_and_pending(self):
         from fbshare.main import validate_config
         e = make_env(NAMES[:4])
-        self.assertEqual(len(validate_config({"post_urls": {}, "captions": {}}, e["db"])), 2)
-        self.assertEqual(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": [str(i) for i in range(10)]}}, e["db"]), [])
+        self.assertEqual(len(validate_config({"post_urls": {}, "captions": {}}, e["db"])), 3)      # URL, caption, identity name
+        self.assertEqual(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": [str(i) for i in range(10)]}, "page_names": {"p1": "My Page"}}, e["db"]), [])
         self.assertEqual(e["db"].live_days(), 0)
         e["d"].share_one("p1", "p1-d", "g0")
         self.assertEqual(e["db"].live_days(), 1)
@@ -552,8 +552,6 @@ class T22_extras(unittest.TestCase):
         self.assertIsNotNone(m.decision_shot(b"x", "t", failure=True))
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
 
 
 class T26_review2_fixes(unittest.TestCase):
@@ -1089,12 +1087,12 @@ class T35_single_fixed_caption(unittest.TestCase):
     def test_config_validation_one_caption_and_placeholder(self):
         from fbshare.main import validate_config
         e = make_env(NAMES[:3])
-        ok = {"post_urls": {"p1": "https://x"}, "captions": {"p1": [self.LINE]}}
+        ok = {"post_urls": {"p1": "https://x"}, "captions": {"p1": [self.LINE]}, "page_names": {"p1": "My Page"}}
         self.assertEqual(validate_config(ok, e["db"], live=True), [])
-        self.assertEqual(len(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": []}}, e["db"])), 1)
-        self.assertEqual(len(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": ["   "]}}, e["db"])), 1)
+        self.assertEqual(len(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": []}, "page_names": {"p1": "My Page"}}, e["db"])), 1)
+        self.assertEqual(len(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": ["   "]}, "page_names": {"p1": "My Page"}}, e["db"])), 1)
         for ph in ("سطر TELEGRAM_LINK_HERE", "سطر <رابط التليجرام>", "PUT AT LEAST 10 DIFFERENT CAPTION PHRASINGS HERE", "x YOUR_LINK"):
-            cfg = {"post_urls": {"p1": "https://x"}, "captions": {"p1": [ph]}}
+            cfg = {"post_urls": {"p1": "https://x"}, "captions": {"p1": [ph]}, "page_names": {"p1": "My Page"}}
             self.assertEqual(len(validate_config(cfg, e["db"], live=True)), 1, ph)       # live refuses a placeholder
             self.assertEqual(validate_config(cfg, e["db"], live=False), [], ph)          # dry run may continue
 
@@ -1203,3 +1201,107 @@ class T36_multi_monitor(unittest.TestCase):
                 del ctypes.windll
             else:
                 ctypes.windll = old_windll
+
+
+class T37_review_fixes(unittest.TestCase):
+    CAP = {"p1": ["caption line"]}
+
+    def cfg(self, **kw):
+        c = {"pages": ["p1"], "post_urls": {"p1": "https://x"}, "captions": self.CAP, "page_names": {"p1": "My Page"}}
+        c.update(kw)
+        return c
+
+    # 1. identity guard can never silently switch off
+    def test_missing_or_misspelled_page_name_fails_fast(self):
+        from fbshare.main import validate_config
+        e = make_env(NAMES[:3])
+        self.assertEqual(validate_config(self.cfg(), e["db"]), [])
+        no_names = self.cfg(); del no_names["page_names"]
+        self.assertTrue(any("page_names" in x for x in validate_config(no_names, e["db"])))
+        self.assertTrue(any("no page_names entry" in x for x in validate_config(self.cfg(page_names={"p1": "  "}), e["db"])))
+        typo = validate_config(self.cfg(page_names={"p11": "My Page"}), e["db"])               # misspelled key: p1 has no entry AND p11 is unknown
+        self.assertEqual(len(typo), 2)
+        self.assertTrue(any("p11" in x for x in typo))
+        self.assertEqual(validate_config(self.cfg(page_names={}, personal_profile_pages=["p1"]), e["db"]), [])   # explicit opt-out only
+        self.assertTrue(validate_config(self.cfg(personal_profile_pages=["nope"]), e["db"]))
+
+    # 2. --live needs a dry run of the CURRENT calibration
+    def test_live_needs_dry_run_for_current_calibration(self):
+        from fbshare.main import require_dry_run
+        e = make_env(NAMES[:3], dry_run=True)
+        with self.assertRaises(SystemExit):
+            require_dry_run(e["db"], e["d"].calib)                                         # nothing yet
+        e["d"].share_one("p1", "p1-d", "g0")                                                # dry run reaches the final screen
+        require_dry_run(e["db"], e["d"].calib)                                              # same calibration: allowed
+        other = sim_calibration()
+        other.data["points"]["post"]["box"][0] += 5                                         # re-calibrated: boxes differ
+        with self.assertRaises(SystemExit) as c:
+            require_dry_run(e["db"], other)
+        self.assertIn("CURRENT calibration", str(c.exception))
+        self.assertEqual(sim_calibration().fingerprint(), sim_calibration().fingerprint())   # stable id
+        # a historical dry_run row without the calibration record does not count
+        e2 = make_env(NAMES[:3])
+        e2["db"].add_share(1.0, "d", "p1", "x", "g0", "dry_run", "s")
+        with self.assertRaises(SystemExit):
+            require_dry_run(e2["db"], e2["d"].calib)
+
+    # 3. ambiguity is per page
+    def test_duplicate_names_ambiguous_only_inside_one_page(self):
+        db = DB(":memory:")
+        db.import_groups([{"group_id": "a1", "page_id": "p1", "name": "Same Name"},
+                          {"group_id": "b1", "page_id": "p2", "name": "Same Name"},        # other page: NOT ambiguous
+                          {"group_id": "a2", "page_id": "p1", "name": "same  name!"},      # same page, same normalized name: ambiguous
+                          {"group_id": "c1", "page_id": "p1", "name": "Unique"}])
+        st = {r["group_id"]: r["status"] for r in db.c.execute("SELECT group_id, status FROM groups")}
+        self.assertEqual(st, {"a1": "ambiguous", "a2": "ambiguous", "b1": "active", "c1": "active"})
+
+    # 5. outcome negation, strike reset, gap vs window
+    def test_negated_posted_variants_are_unknown(self):
+        for txt in ("wasn't posted", "the post couldn't be posted", "could not be posted", "was not posted", "never posted", "unposted", "not posted"):
+            e = make_env(NAMES[:2])
+            orig = e["vis"].ask
+            e["vis"].ask = lambda j, t, orig=orig, txt=txt: {**orig(j, t), "text": txt} if t.startswith("After posting") else orig(j, t)
+            self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "unknown", txt)
+        e = make_env(NAMES[:2])
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")                    # plain "posted" still works
+
+    def test_success_after_rejection_clears_the_strike(self):
+        e = make_env(NAMES[:3])
+        e["w"].outcome["Group 0 Bags"] = "declined"
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["db"].group("g0")["reject_count"], 1)
+        e["clock"].sleep(8 * 86400)
+        e["db"].eligible_groups("p1", e["clock"].now(), "z", 3)
+        e["w"].outcome["Group 0 Bags"] = "posted"
+        e["d"].last_share_end = 0
+        self.assertEqual(e["d"].share_one("p1", "p1-d2", "g0"), "posted")
+        self.assertEqual(e["db"].group("g0")["reject_count"], 0)                             # strike cleared
+        e["db"].record_rejection("g0", e["clock"].now(), 7)
+        self.assertEqual(e["db"].group("g0")["status"], "cooldown")                          # a later single rejection is NOT a blacklist
+        # a pending result does not clear the strike
+        e2 = make_env(NAMES[:3])
+        e2["db"].c.execute("UPDATE groups SET reject_count=1 WHERE group_id='g0'"); e2["db"].c.commit()
+        e2["db"].record_posted("g0", e2["clock"].now(), pending=True)
+        self.assertEqual(e2["db"].group("g0")["reject_count"], 1)
+        e2["db"].resolve_pending("g0", "posted", e2["clock"].now(), 7)
+        self.assertEqual(e2["db"].group("g0")["reject_count"], 0)
+
+    def test_gap_wait_rechecks_window_end(self):
+        e = make_env(NAMES[:3])
+        d, clock = e["d"], e["clock"]
+        d.last_share_end = clock.now()                      # a gap of >= 30 s is needed
+        d.window_end = clock.now() + 5                      # the window closes during that gap
+        self.assertEqual(d.share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertEqual(e["be"].moves, 0)
+        self.assertEqual(e["db"].group("g0")["last_posted_at"], None)                         # stays eligible
+
+    # 4. the file runs all tests when executed directly
+    def test_main_block_is_last(self):
+        src = open(os.path.abspath(__file__), encoding="utf-8").read()
+        self.assertEqual(src.rstrip().splitlines()[-2:], ['if __name__ == "__main__":', '    unittest.main(verbosity=2)'])
+        self.assertGreater(src.index('if __name__ == "__main__":'), src.rindex("\nclass T"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
