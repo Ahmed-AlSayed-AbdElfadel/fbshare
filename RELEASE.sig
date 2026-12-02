@@ -1,0 +1,31 @@
+{
+ "alg": "ed25519",
+ "files": {
+  ".gitignore": "a42dbf3eca6e9c852dfdb5741749180dbf4f42f0f1871b718b0671c471281913",
+  "README.md": "f3be97875ab148416aa50144a73148ece4287e551ba6e2390632abdcae531ad6",
+  "VERSION": "905360921e63f419d6a111dd3216bf28402f367ab9aa69444d80e97419600d80",
+  "config.example.json": "3d1b4f1dff1967b15e0d547b5f5b6f5bbd091ca9e2bc152dd34075f55a414ed2",
+  "fbshare/__init__.py": "6521c5d46cfae087c963bd778655d599ea0ed98d8f1d2bc893e096e6f50ca65e",
+  "fbshare/calibration.py": "ee87ac400125850c2aec822bbc14db0cd32a1996928775b2b8ec9af4c19b94f2",
+  "fbshare/captions.py": "2a34e8c0301795f0da1deb70d1478d5487012c48a147999c09f0a5f0f6d30588",
+  "fbshare/config.py": "448c43ac859cc05b48d8af1613ee42431192679a3b6456231cb2b28e01aef76d",
+  "fbshare/db.py": "83711d5838b77856c16af8520c8779dbf5421b70f10c4311b9910ce7e34ac0f8",
+  "fbshare/dpi.py": "46601725c1d1b43912603b2b5621a146fefee3ac7560aa980325c82c19e9624f",
+  "fbshare/driver.py": "7093efae2d3a1c8e1b98d6aa73723d3b4cab7232bbdc66ebb29419b8cbe57130",
+  "fbshare/human.py": "ce87099236ac9c87020a046725bb5ea65fb25151dbb54fc39cc55edadad8d61b",
+  "fbshare/interact.py": "26ca6abe2843381ba69e77b1254e9d6b46baed09956590df3bf1b5e4f04e5741",
+  "fbshare/main.py": "c7d638bd0146cb62c01195b209b7cc68ef447d950b7383b50bfbc58b80dbb9c9",
+  "fbshare/monitor.py": "df8a239c88fcbd4160a345708e9ebc037f315c63b7d0921ce7c10d48bb00fc90",
+  "fbshare/planner.py": "19fe7d86f0bbf1d7b959ef8e60cf1ca681e7b9e3e9ccd5c195cf66af2713f9b5",
+  "fbshare/schedule.py": "c37bf9feed7d739515b7d4e72831069f5bd282c7218eb5e617a6676f000404d8",
+  "fbshare/secrets_store.py": "4195a757629ccd5d4aa84d5e7985e112197433ead318e59b7442a3307a506262",
+  "fbshare/signing.py": "ac88339379ab73fa81c5e1a25123d2e5538963ae60c93e9cdc25329143721be3",
+  "fbshare/updater.py": "94ed7072af0c7233f8860a15dc2fc1a495930c0a9ab01dc15db18b5127b33fc4",
+  "fbshare/variation.py": "fb1b98373d8592430c4bc1d9df1bd2cf9f7d63e2fb8d4841773ce22abad2f7c3",
+  "fbshare/vision.py": "5d24e8e8c1b848de9357182e718f203934f97e4eaf972c0df86890b58c637993",
+  "tests/sim.py": "7be50d0e80b4c7d2186103f47170dd11c2d06df5054814a8fb9a25ff4a258112",
+  "tests/test_all.py": "d0b775d938f6f31d7a065bdece288fc0a8456b2f11e1217671c02dda9991ea4d"
+ },
+ "sig": "5f5fe1ba2c7b8feb76bb1d1e2cd4c513c60a1a40e472d0fd743774a915bcd793d19781ad3f8b35f338fcc218e0c912ae80945e9b8f6031d686411cf91b0e200f",
+ "version": "3.1.2"
+}

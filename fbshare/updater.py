@@ -2,7 +2,11 @@
 Public repo (default): no token. Private repo: put "token" in config.json -> "update".
 Only program code is replaced (fbshare/*.py, tests/*.py, README.md, VERSION, config.example.json, .gitignore).
 config.json, calibration.json, groups files, the database, logs and the key file are never touched.
-Any failure keeps the current version and logs: "update failed, continuing with current version"."""
+Any failure keeps the current version and logs: "update failed, continuing with current version".
+SIGNED RELEASES (v3.1.2): an update is installed only if RELEASE.sig verifies (Ed25519) against the public key in the LOCAL file
+update_key.pub, and the files to install are exactly the signed list with the signed hashes. update_key.pub is not an update path:
+no update can change it. No key, a bad signature or an unsigned release = "UPDATE REFUSED" and the current version keeps running.
+Only the local config option "allow_unsigned": true (never part of an update) switches this off."""
 import io
 import os
 import re
@@ -12,6 +16,8 @@ import sys
 import tempfile
 import time
 import zipfile
+
+from . import signing
 
 VERSION_RE = re.compile(r"^\d+(\.\d+){0,3}$")
 CODE_FILES = {"VERSION", "README.md", "config.example.json", ".gitignore"}
@@ -63,7 +69,7 @@ def urls(cfg):
 
 
 def _extract(data, want_version):
-    """Validate and unpack the zip into a temp dir. Returns (tmpdir, {rel: abs_path}). Raises on anything odd."""
+    """Validate and unpack the zip into a temp dir. Returns (tmpdir, {rel: abs_path}, RELEASE.sig bytes or None). Raises on anything odd."""
     z = zipfile.ZipFile(io.BytesIO(data))
     names = [n for n in z.namelist() if not n.endswith("/")]
     bad = [n for n in names if n.startswith("/") or ".." in n.split("/") or "\\" in n]
@@ -75,6 +81,11 @@ def _extract(data, want_version):
         raise ValueError("unexpected zip layout")
     top = tops.pop() + "/"
     rels = {n[len(top):]: n for n in names}
+    sig_bytes = None
+    if signing.SIG_NAME in rels:
+        info = z.getinfo(rels[signing.SIG_NAME])
+        if info.file_size <= 1_000_000:
+            sig_bytes = z.read(rels[signing.SIG_NAME])
     tmp = tempfile.mkdtemp(prefix="fbshare_upd_")
     files = {}
     for rel, n in rels.items():
@@ -93,11 +104,11 @@ def _extract(data, want_version):
     for rel, p in files.items():
         if rel.endswith(".py"):
             compile(open(p, encoding="utf-8").read(), rel, "exec")        # a file with a syntax error is never installed
-    return tmp, files
+    return tmp, files, sig_bytes
 
 
 def maybe_update(root, cfg_update, log, fetch=http_fetch, lock_ok=lambda: True):
-    """Returns 'disabled' | 'current' | 'busy' | 'failed' | 'updated:<version>'. Never raises."""
+    """Returns 'disabled' | 'current' | 'busy' | 'refused' | 'failed' | 'updated:<version>'. Never raises."""
     if not cfg_update or not cfg_update.get("repo"):
         log("update disabled (no \"update\": {\"repo\": ...} in config.json)")
         return "disabled"
@@ -110,11 +121,28 @@ def maybe_update(root, cfg_update, log, fetch=http_fetch, lock_ok=lambda: True):
         if parse_version(remote) <= parse_version(cur):
             log(f"version {cur} is current (remote {remote})")
             return "current"
+        pub = None
+        if not cfg_update.get("allow_unsigned"):
+            pub = signing.load_pubkey(root)
+            if pub is None:
+                log(f"UPDATE REFUSED: version {remote} is available but no verification key is set on this computer "
+                    f"({signing.KEY_FILE} missing or invalid). Current version {cur} keeps running. "
+                    "Run: python -m fbshare.main set-update-key <PUBLIC_KEY>")
+                return "refused"
         if not lock_ok():
             log("another run is active: not updating now")
             return "busy"
         data = fetch(zurl, zh, max(timeout, 60))
-        tmp, files = _extract(data, remote)
+        tmp, files, sig_bytes = _extract(data, remote)
+        if pub is not None:
+            try:
+                signing.check_release(sig_bytes or b"", files, pub, remote)
+            except ValueError as e:
+                log(f"UPDATE REFUSED: version {remote} failed the signature check ({str(e)[:160]}). "
+                    f"Nothing was installed; current version {cur} keeps running.")
+                return "refused"
+        else:
+            log("WARNING: allow_unsigned is on in config.json: installing WITHOUT a signature check")
         backup = os.path.join(root, ".update_backup", cur)
         shutil.rmtree(backup, ignore_errors=True)
         done = []

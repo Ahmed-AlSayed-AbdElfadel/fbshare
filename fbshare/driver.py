@@ -179,7 +179,7 @@ class Driver:
 
     def check_dismiss(self, res, scale, off, rect, size, step):
         """(ok, reason, screen_box, kind, label). Every condition must hold."""
-        if not res.get("found"):
+        if not res.get("found") or res.get("x") is None or res.get("y") is None:
             return False, "no dismissible overlay", None, "", ""
         if res.get("confidence", 0) < self.s.share_vision_min_confidence:
             return False, "low confidence", None, "", ""
@@ -229,7 +229,7 @@ class Driver:
 
     def overlay_wait(self, step):
         """A Windows toast / short-lived overlay usually disappears by itself: wait 10-15 s before bothering Ahmed (never on the Post path)."""
-        if self.no_recover or not self.s.overlay_wait_s:
+        if self.no_recover or not self.s.overlay_wait_s or max(self.s.overlay_wait_s) <= 0:
             return False
         self.mon.log(event="overlay_wait", step=step, group=self.cur_group)
         self.sleep(self.rng.uniform(*self.s.overlay_wait_s))
@@ -295,7 +295,7 @@ class Driver:
             res, scale, off, rect, size = self.see(task)
             if res.get("page_state") == "rules_popup":
                 raise SkipGroup("skipped_rules", "rules/questions popup")
-            if res.get("found") and res.get("confidence", 0) >= self.s.vision_min_confidence:
+            if res.get("found") and res.get("x") is not None and res.get("confidence", 0) >= self.s.vision_min_confidence:
                 # the window must not have moved between the screenshot and the click (T18)
                 if self.rect() != rect:
                     self.sleep(self.rng.uniform(0.8, 2.0))
@@ -418,7 +418,7 @@ class Driver:
         """Validate a vision answer for the Share button. Returns (screen_box, None, borderline) or (None, reason, False).
         borderline = valid but close to a limit: the caller then takes a second look."""
         k = self.s.share_region_scale
-        if not res.get("found"):
+        if not res.get("found") or res.get("x") is None or res.get("y") is None:
             return None, "not found", False
         conf = res.get("confidence", 0)
         if conf < self.s.share_vision_min_confidence:

@@ -68,12 +68,6 @@ def click_jitter(res, size, scale, rng: random.Random):
     return (rng.gauss(0, 3.0), rng.gauss(0, 3.0))
 
 
-def click_point(box, rng: random.Random):
-    """Random point inside the element's box (x, y, w, h), biased to the centre, never on the exact centre."""
-    x, y, w, h = box
-    return (x + w / 2 + rng.gauss(0, w * 0.12), y + h / 2 + rng.gauss(0, h * 0.12))
-
-
 class PyAutoGuiBackend:
     """Real OS-level input. Requires: pip install pyautogui pillow (Windows)."""
     def __init__(self, rng=None):

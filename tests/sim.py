@@ -129,7 +129,7 @@ class SimBackend:
 
     def region_signature(self, x, y, w, h):
         n = box_at(self.w, x + 1, y + 1)
-        ok = n is not None and (SIM_EXPECT[n] == self.w.screen or n == "result1") and not self.w.layout_shift and not (self.clock.now() < self.w.shift_until)
+        ok = n in SIM_EXPECT and (SIM_EXPECT[n] == self.w.screen or n == "result1") and not self.w.layout_shift and not (self.clock.now() < self.w.shift_until)
         if n == "next" and self.w.screen == "picked" and not self.w.next_enabled:
             ok = False                       # grey button looks different from the calibrated blue one
         return [100] * 16 if ok else [220] * 16

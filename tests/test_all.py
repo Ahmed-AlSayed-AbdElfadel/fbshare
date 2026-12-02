@@ -951,7 +951,7 @@ class T34_self_update(unittest.TestCase):
             return zipdata
         return f
 
-    CFG = {"repo": "ahmed/fbshare", "branch": "main"}
+    CFG = {"repo": "ahmed/fbshare", "branch": "main", "allow_unsigned": True}
 
     def snapshot(self, r):
         out = {}
@@ -1721,6 +1721,264 @@ class T43_autonomous_dismissal(unittest.TestCase):
         e["d"].share_one("p1", "p1-d", "g0")
         self.assertEqual(e["w"].dismiss_clicks, 0)
         self.assertEqual(len(e["asks"]), 1)
+
+
+class T44_signed_updates(unittest.TestCase):
+    SEED = bytes(range(32))
+    OTHER = bytes(range(1, 33))
+
+    def setUp(self):
+        from fbshare import signing
+        self.S = signing
+        self.U = T34_self_update()
+        self.pub = signing.public_key(self.SEED).hex()
+
+    def root(self, key=True, version="1.0.0"):
+        r = self.U.make_root(version)
+        if key:
+            open(os.path.join(r, "update_key.pub"), "w").write(self.pub + "\n")
+        return r
+
+    def zip(self, version="1.1.0", seed=None, mutate=None, sig_version=None, extra=None, drop=None, sign=True):
+        """A GitHub-style zip of a release. mutate(files) may change the files AFTER they were signed."""
+        import io, zipfile, hashlib
+        files = {"VERSION": version + "\n", "fbshare/__init__.py": "", "fbshare/main.py": "", "fbshare/driver.py": "", "fbshare/x.py": "V = 2\n"}
+        signed = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in files.items()}
+        if drop:
+            signed.pop(drop)
+        files = dict(files)
+        if mutate:
+            mutate(files)
+        doc = None
+        if sign:
+            ver = sig_version or version
+            sig = self.S.sign(seed or self.SEED, self.S.message(ver, signed))
+            doc = {"alg": "ed25519", "version": ver, "files": signed, "sig": sig.hex()}
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            for k, v in files.items():
+                z.writestr("repo-main/" + k, v)
+            z.writestr("repo-main/config.json", '{"EVIL": 1}')
+            if doc:
+                z.writestr("repo-main/RELEASE.sig", json.dumps(doc))
+            for k, v in (extra or {}).items():
+                z.writestr("repo-main/" + k, v)
+        return b.getvalue()
+
+    CFG = {"repo": "ahmed/fbshare", "branch": "main"}          # NOT allow_unsigned: the real default
+
+    def do_update(self, r, z, **kw):
+        logs, calls = [], []
+        from fbshare import updater
+        res = updater.maybe_update(r, kw.get("cfg", self.CFG), logs.append, fetch=self.U.fetcher("1.1.0", z, calls))
+        return res, logs, calls
+
+    def refused(self, label, z, key=True):
+        r = self.root(key)
+        before = self.U.snapshot(r)
+        res, logs, calls = self.do_update(r, z)
+        self.assertEqual(res, "refused", label)
+        self.assertEqual(self.U.snapshot(r), before, label)                     # nothing installed, nothing touched
+        self.assertTrue(any("UPDATE REFUSED" in l for l in logs), label)
+        return logs, calls
+
+    def test_crypto_matches_rfc8032_and_cryptography_library(self):
+        sk = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+        pk = self.S.public_key(sk)
+        self.assertEqual(pk.hex(), "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        sig = self.S.sign(sk, b"")
+        self.assertEqual(sig.hex(), "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b")
+        self.assertTrue(self.S.verify(pk, b"", sig))
+        self.assertFalse(self.S.verify(pk, b"x", sig))
+        self.assertFalse(self.S.verify(pk, b"", sig[:-1] + bytes([sig[-1] ^ 1])))
+        self.assertFalse(self.S.verify(pk, b"", b"\x00" * 64))
+        self.assertFalse(self.S.verify(b"\x00" * 31, b"", sig))
+        self.assertFalse(self.S.verify(self.S.public_key(self.OTHER), b"", sig))
+        try:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        except ImportError:
+            return
+        for i in range(3):
+            seed = os.urandom(32)
+            k = Ed25519PrivateKey.from_private_bytes(seed)
+            self.assertEqual(self.S.public_key(seed), k.public_key().public_bytes_raw())
+            self.assertEqual(self.S.sign(seed, b"m%d" % i), k.sign(b"m%d" % i))
+
+    def test_valid_signed_release_installs_and_keeps_local_files(self):
+        r = self.root()
+        before = self.U.snapshot(r)
+        res, logs, _ = self.do_update(r, self.zip())
+        self.assertEqual(res, "updated:1.1.0")
+        self.assertEqual(open(os.path.join(r, "fbshare", "x.py")).read(), "V = 2\n")
+        for keep in ("config.json", "calibration.json", "groups.csv", "fbshare.sqlite", "update_key.pub"):
+            self.assertEqual(open(os.path.join(r, keep), "rb").read(), before[keep], keep)
+
+    def test_no_key_means_refused_and_nothing_is_downloaded(self):
+        logs, calls = self.refused("no key", self.zip(), key=False)
+        self.assertEqual(len(calls), 1)                                         # only VERSION was fetched
+        self.assertTrue(any("set-update-key" in l for l in logs))
+
+    def test_every_forgery_is_refused(self):
+        self.refused("unsigned", self.zip(sign=False))
+        self.refused("signed with another key", self.zip(seed=self.OTHER))
+        self.refused("file changed after signing", self.zip(mutate=lambda f: f.update({"fbshare/x.py": "import os; os.system('x')\n"})))
+        self.refused("extra unsigned code file", self.zip(extra={"fbshare/evil.py": "x = 1\n"}))
+        self.refused("signed file missing", self.zip(drop="fbshare/x.py"))
+        self.refused("replayed older signature", self.zip(sig_version="1.0.5"))
+        self.refused("VERSION altered", self.zip(mutate=lambda f: f.update({"VERSION": "1.1.0 \n"})))
+        self.refused("extra README injected", self.zip(extra={"README.md": "evil"}))
+
+    def test_signature_file_tampering_is_refused(self):
+        import io, zipfile
+        z = self.zip()
+        zin = zipfile.ZipFile(io.BytesIO(z))
+        for label, edit in (("flipped bit", lambda d: dict(d, sig=("0" if d["sig"][0] != "0" else "1") + d["sig"][1:])),
+                            ("garbage sig", lambda d: dict(d, sig="zz")),
+                            ("wrong alg", lambda d: dict(d, alg="none")),
+                            ("hash edited", lambda d: dict(d, files={k: "0" * 64 for k in d["files"]}))):
+            b = io.BytesIO()
+            with zipfile.ZipFile(b, "w") as zo:
+                for n in zin.namelist():
+                    data = zin.read(n)
+                    if n.endswith("RELEASE.sig"):
+                        data = json.dumps(edit(json.loads(data))).encode()
+                    zo.writestr(n, data)
+            self.refused(label, b.getvalue())
+        b = io.BytesIO()                                                         # sig file that is not JSON at all
+        with zipfile.ZipFile(b, "w") as zo:
+            for n in zin.namelist():
+                zo.writestr(n, b"not json" if n.endswith("RELEASE.sig") else zin.read(n))
+        self.refused("not json", b.getvalue())
+
+    def test_an_update_can_never_change_the_key(self):
+        r = self.root()
+        attacker = self.S.public_key(self.OTHER).hex()
+        res, _, _ = self.do_update(r, self.zip(extra={"update_key.pub": attacker + "\n"}))
+        self.assertEqual(res, "updated:1.1.0")                                   # the (validly signed) release installs ...
+        self.assertEqual(open(os.path.join(r, "update_key.pub")).read().strip(), self.pub)    # ... but the key file is untouched
+        from fbshare import updater
+        for p in ("update_key.pub", "RELEASE.sig", "fbshare/update_key.pub", ".update_key.pub"):
+            self.assertFalse(updater.allowed(p), p)
+
+    def test_allow_unsigned_is_local_only_and_loud(self):
+        r = self.root(key=False)
+        res, logs, _ = self.do_update(r, self.zip(sign=False), cfg=dict(self.CFG, allow_unsigned=True))
+        self.assertEqual(res, "updated:1.1.0")
+        self.assertTrue(any("WITHOUT a signature check" in l for l in logs))
+
+    def test_invalid_local_key_file_counts_as_no_key(self):
+        for bad in ("", "xyz", "ab" * 31, "zz" * 32, self.pub + "00"):
+            r = self.root(key=False)
+            open(os.path.join(r, "update_key.pub"), "w").write(bad)
+            res, _, _ = self.do_update(r, self.zip())
+            self.assertEqual(res, "refused", bad)
+
+    def test_publisher_tool_keygen_sign_check_roundtrip(self):
+        import tempfile, shutil, io, contextlib
+        keydir = tempfile.mkdtemp()
+        tree = tempfile.mkdtemp()
+        src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for rel in self.S.tree_files(src):
+            dst = os.path.join(tree, *rel.split("/"))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(os.path.join(src, *rel.split("/")), dst)
+        key = os.path.join(keydir, "release.key")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(self.S.main(["keygen", key]), 0)
+            pub = buf.getvalue().split("PUBLIC key (safe to share):")[1].split()[0]
+            self.assertEqual(self.S.main(["sign", tree, key]), 0)
+            self.assertEqual(self.S.main(["check", tree, pub]), 0)
+            self.assertEqual(self.S.main(["check", tree, self.pub]), 1)                    # a different key does not verify
+            open(os.path.join(tree, "fbshare", "x_evil.py"), "w").write("x = 1\n")        # a file added after signing
+            self.assertEqual(self.S.main(["check", tree, pub]), 1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.S.main(["keygen", key]), 2)                              # never overwrites an existing key
+        self.assertEqual(len(open(key).read().strip()), 64)
+        if os.name != "nt":
+            self.assertEqual(os.stat(key).st_mode & 0o077, 0)                              # owner-only file
+        # the private key must not be placeable inside the tree or a git checkout
+        inside = os.path.join(tree, "k.key")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.S.main(["sign", tree, inside]), 2)
+            os.makedirs(os.path.join(tree, ".git"))
+            self.assertEqual(self.S.main(["keygen", os.path.join(tree, "sub.key")]), 2)
+
+    def test_load_pubkey(self):
+        r = self.root(key=False)
+        self.assertIsNone(self.S.load_pubkey(r))
+        open(os.path.join(r, "update_key.pub"), "w").write(self.pub.upper() + "\n")
+        self.assertEqual(self.S.load_pubkey(r), self.pub)
+
+
+class T45_low_fixes(unittest.TestCase):
+    def test_quota_day_dst_fallback_without_tzdata(self):
+        from fbshare import vision
+        from datetime import datetime, timezone
+        ts = lambda y, m, d, h, mi=0: datetime(y, m, d, h, mi, tzinfo=timezone.utc).timestamp()
+        orig = vision.ZoneInfo
+        vision.ZoneInfo = None                                     # simulate Windows without tzdata
+        try:
+            self.assertEqual(vision.quota_day(ts(2026, 7, 1, 7, 30), "America/Los_Angeles"), "2026-07-01")    # PDT: 00:30 on Jul 1 (UTC-8 would say Jun 30)
+            self.assertEqual(vision.quota_day(ts(2026, 12, 1, 7, 30), "America/Los_Angeles"), "2026-11-30")   # PST: 23:30
+            self.assertFalse(vision._us_dst(datetime(2026, 3, 8, 9, 59, tzinfo=timezone.utc)))
+            self.assertTrue(vision._us_dst(datetime(2026, 3, 8, 10, 0, tzinfo=timezone.utc)))
+            self.assertTrue(vision._us_dst(datetime(2026, 11, 1, 8, 59, tzinfo=timezone.utc)))
+            self.assertFalse(vision._us_dst(datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)))
+            fallback = {t: vision.quota_day(t, "America/Los_Angeles") for t in [ts(2026, m, 15, h) for m in range(1, 13) for h in (0, 7, 8, 12, 23)]}
+        finally:
+            vision.ZoneInfo = orig
+        if orig is not None:
+            try:
+                for t, d in fallback.items():
+                    self.assertEqual(vision.quota_day(t, "America/Los_Angeles"), d)                           # same answer as real tzdata
+            except Exception as e:
+                if "ZoneInfoNotFound" not in type(e).__name__:
+                    raise
+
+    def test_daily_summary_reads_the_pacific_quota_day(self):
+        from fbshare.vision import quota_day
+        e = make_env(NAMES[:2])
+        qd = quota_day(e["clock"].now(), e["s"].quota_tz)
+        e["db"].quota_inc(qd, "m1")
+        e["db"].quota_inc(qd, "m1")
+        out = e["mon"].daily_summary(e["db"], "1999-01-01")         # a local day that is NOT the quota day
+        self.assertEqual(out["quota"], {"m1": 2})
+
+    def test_read_task_may_omit_coordinates_but_a_click_is_never_made_from_them(self):
+        from fbshare.vision import parse_json
+        r = parse_json('{"found":true,"confidence":0.9,"text":"hello"}')
+        self.assertEqual((r["x"], r["y"], r["text"]), (None, None, "hello"))
+        with self.assertRaises(ValueError):
+            parse_json('{"found":true,"x":"abc","y":1,"confidence":0.9}')
+        e = make_env(NAMES[:2])
+        d = e["d"]
+        self.assertEqual(d.share_box({"found": True, "x": None, "y": None, "w": 90, "h": 30, "confidence": 0.95, "text": "مشاركة"}, 1.0, (0, 0), (0, 0, 1200, 900), (1000, 1000))[1], "not found")
+        self.assertFalse(d.check_dismiss({"found": True, "x": None, "y": None}, 1.0, (0, 0), (0, 0, 1200, 900), (1000, 1000), "search_box")[0])
+
+    def test_overlay_wait_zero_disables_it(self):
+        e = make_env(NAMES[:2])
+        e["s"].overlay_wait_s = (0.0, 0.0)
+        t0 = e["clock"].now()
+        self.assertFalse(e["d"].overlay_wait("x"))
+        self.assertEqual(e["clock"].now(), t0)
+        e["s"].overlay_wait_s = ()
+        self.assertFalse(e["d"].overlay_wait("x"))
+        e["s"].overlay_wait_s = (10.0, 15.0)
+        self.assertTrue(e["d"].overlay_wait("x"))
+
+    def test_dead_code_is_gone(self):
+        import fbshare.human as H
+        from fbshare.variation import build_params
+        self.assertFalse(hasattr(H, "click_point"))
+        self.assertNotIn("search_partial_prob", build_params("steady", random.Random(1)))
+        self.assertNotIn("caption_first_prob", build_params("steady", random.Random(1)))
+
+    def test_sim_close_box_in_signature_check_does_not_crash(self):
+        e = make_env(NAMES[:2])
+        e["w"].overlay = toast()
+        cx, cy, cw, ch = e["w"].overlay["close"]
+        self.assertEqual(e["be"].region_signature(cx, cy, cw, ch), [220] * 16)
 
 
 if __name__ == "__main__":

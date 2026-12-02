@@ -13,6 +13,28 @@ except ImportError:           # pragma: no cover
 from datetime import timezone, timedelta
 
 
+def _us_dst(utc):
+    """True while US daylight saving time is in force (second Sunday of March 02:00 local to first Sunday of November 02:00 local),
+    judged for the Pacific zone. Used only when tzdata is missing."""
+    y = utc.year
+    def nth_sunday(month, n):
+        d = datetime(y, month, 1, tzinfo=timezone.utc)
+        d += timedelta(days=(6 - d.weekday()) % 7 + 7 * (n - 1))
+        return d
+    start = nth_sunday(3, 2).replace(hour=10)         # 02:00 PST = 10:00 UTC
+    end = nth_sunday(11, 1).replace(hour=9)           # 02:00 PDT = 09:00 UTC
+    return start <= utc < end
+
+
+def quota_day(ts, tzname):
+    """The Gemini quota day (resets at local midnight in tzname) for an epoch timestamp. Same rule for the vision limiter and the daily summary."""
+    try:
+        return datetime.fromtimestamp(ts, ZoneInfo(tzname)).strftime("%Y-%m-%d")
+    except Exception:      # tzdata missing on Windows: Pacific rule computed by hand (UTC-8, UTC-7 in summer)
+        utc = datetime.fromtimestamp(ts, timezone.utc)
+        return (utc + timedelta(hours=-7 if _us_dst(utc) else -8)).strftime("%Y-%m-%d")
+
+
 class VisionUnavailable(Exception):
     pass
 
@@ -65,12 +87,17 @@ def parse_json(text):
             d.pop(k, None)
     try:
         d["confidence"] = max(0.0, min(1.0, float(d.get("confidence", 0.0))))
-        if d["found"]:
+    except (TypeError, ValueError):
+        raise ValueError("bad model json")
+    if d.get("x") is None or d.get("y") is None:      # x,y matter only for tasks that click; a read task may omit them: None
+        d["x"] = d["y"] = None
+    elif d["found"]:                                  # present but invalid or off the grid is still rejected, never clicked
+        try:
             d["x"], d["y"] = int(float(d["x"])), int(float(d["y"]))
             if not (0 <= d["x"] <= 1000 and 0 <= d["y"] <= 1000):
                 raise ValueError("coordinates off grid")
-    except (TypeError, ValueError, KeyError):
-        raise ValueError("bad model json")
+        except (TypeError, ValueError):
+            raise ValueError("bad model json")
     d["text"] = str(d.get("text", ""))
     return d
 
@@ -85,11 +112,7 @@ class GeminiVision:
         self.calls = 0
 
     def qday(self):
-        try:
-            tz = ZoneInfo(self.s.quota_tz)
-        except Exception:      # tzdata missing on Windows: fall back to fixed UTC-8 (pip install tzdata fixes it)
-            tz = timezone(timedelta(hours=-8))
-        return datetime.fromtimestamp(self.clock(), tz).strftime("%Y-%m-%d")
+        return quota_day(self.clock(), self.s.quota_tz)
 
     def _urllib(self, url, headers, body, timeout=40):
         import urllib.request, urllib.error

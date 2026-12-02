@@ -3,6 +3,7 @@
   python -m fbshare.main import groups.csv   # columns: group_id,page_id,name
   python -m fbshare.main lists          # export accepted_groups.csv, rejected_groups.csv, pending_groups.csv
   python -m fbshare.main add-key        # add a second key (separate project)
+  python -m fbshare.main set-update-key PUBLIC_KEY_HEX    # once: the key that signed updates must match
   python -m fbshare.main mark-shared GROUP_ID POST_URL [YYYY-MM-DD]   # record a share you did by hand
   python -m fbshare.main resolve GROUP_ID posted|rejected   # settle a pending group after checking it by hand
   python -m fbshare.main calibrate     # ONCE: record the click boxes (mandatory before run)
@@ -200,12 +201,23 @@ if __name__ == "__main__":
             fh.close()
             return True
         res = updater.maybe_update(root, load_cfg().get("update"), updater.make_logger(root), lock_ok=_lock_free)
+        if res == "refused":
+            print("\n!!! التحديث اترفض لأسباب أمان (مفيش مفتاح تحقق أو التوقيع غلط). البرنامج شغال بالنسخة الحالية. التفاصيل في logs/update.log !!!\n")
         if res.startswith("updated"):
             sys.exit(updater.reexec(root, a))        # the new version takes over from here; never mid-run
         if a[0] == "update":
             sys.exit(0)
     if a[0] == "setup-key":
         secrets_store.prompt_and_save()
+    elif a[0] == "set-update-key":     # python -m fbshare.main set-update-key <64-hex PUBLIC key>   (once; the key never comes from an update)
+        from . import signing
+        key = (a[1] if len(a) > 1 else "").strip()
+        if not signing.HEX64.match(key):
+            raise SystemExit("usage: set-update-key <64 hex characters of the PUBLIC key>")
+        old = signing.load_pubkey(root)
+        with open(os.path.join(root, signing.KEY_FILE), "w", encoding="utf-8") as f:
+            f.write(key.lower() + "\n")
+        print("update key saved." if not old else "update key REPLACED (old one: %s...)." % old[:8])
     elif a[0] == "import":
         db = DB(Settings().db_path)
         db.import_groups(list(csv.DictReader(open(a[1], encoding="utf-8-sig"))))

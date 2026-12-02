@@ -51,7 +51,8 @@ class Monitor:
         out = {"day": day, "per_page": {}}
         for r in rows:
             out["per_page"].setdefault(r["page_id"], {})[r["status"]] = r["n"]
-        q = db.c.execute("SELECT model, used FROM quota WHERE day=?", (day,)).fetchall()
+        from .vision import quota_day            # the quota table is keyed by the Pacific quota day, not the local calendar day
+        q = db.c.execute("SELECT model, used FROM quota WHERE day=?", (quota_day(self.clock(), self.s.quota_tz),)).fetchall()
         out["quota"] = {r["model"]: r["used"] for r in q}
         p = os.path.join(self.dir, f"summary-{day}.json")
         with open(p, "w", encoding="utf-8") as f:

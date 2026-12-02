@@ -14,3 +14,4 @@ pending_groups.csv
 .update_backup/
 *.key
 __pycache__/
+update_key.pub
