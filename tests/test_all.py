@@ -463,7 +463,9 @@ class T19_caption_collision(unittest.TestCase):
         self.assertEqual(len(got), 6)
         with self.assertRaises(RuntimeError):
             for _ in range(500):
-                make_caption(db, "d", ["only"], rng, max_tries=50)
+                make_caption(db, "d", ["only", "only"], rng, max_tries=50)       # 2+ phrasings: uniqueness is enforced and can run out
+        for _ in range(5):
+            make_caption(db, "d", ["only"], rng)                                  # ONE fixed caption: verbatim, never runs out
 
 
 class T20_end_of_day_cutoff(unittest.TestCase):
@@ -1061,3 +1063,37 @@ class T34_self_update(unittest.TestCase):
         self.assertEqual(code, 7)
         self.assertEqual(seen["cmd"][-3:], ["fbshare.main", "run", "--live"])
         self.assertEqual(seen["kw"]["env"]["FBSHARE_JUST_UPDATED"], "1")           # the new process does not check again (no loop)
+
+
+class T35_single_fixed_caption(unittest.TestCase):
+    LINE = "محل شنطتي | My Bag - للطلب جملة من أول قطعة لتجار الجملة والأونلاين، وخصم خاص لتجار الجملة والأونلاين https://t.me/example"
+
+    def test_single_caption_verbatim_and_repeatable(self):
+        db = DB(":memory:")
+        rng = random.Random(1)
+        outs = [make_caption(db, "d", [self.LINE], rng)[0] for _ in range(30)]
+        self.assertEqual(set(outs), {self.LINE})                        # identical every time, no greeting or emoji added
+        # two or more phrasings still vary and stay unique per day
+        got = {make_caption(DB(":memory:"), "d", ["a b c", "d e f"], random.Random(i))[0] for i in range(40)}
+        self.assertGreater(len(got), 1)
+
+    def test_driver_types_the_exact_line_for_every_group(self):
+        e = make_env(NAMES[:4])
+        e["d"].captions = {"p1": [self.LINE]}
+        for i in range(3):
+            e["d"].last_share_end = 0
+            self.assertEqual(e["d"].share_one("p1", "p1-d", f"g{i}"), "posted")
+        typed = [t for t in e["be"].typed_texts if t.startswith("محل")]
+        self.assertEqual(typed, [self.LINE] * 3)
+
+    def test_config_validation_one_caption_and_placeholder(self):
+        from fbshare.main import validate_config
+        e = make_env(NAMES[:3])
+        ok = {"post_urls": {"p1": "https://x"}, "captions": {"p1": [self.LINE]}}
+        self.assertEqual(validate_config(ok, e["db"], live=True), [])
+        self.assertEqual(len(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": []}}, e["db"])), 1)
+        self.assertEqual(len(validate_config({"post_urls": {"p1": "https://x"}, "captions": {"p1": ["   "]}}, e["db"])), 1)
+        for ph in ("سطر TELEGRAM_LINK_HERE", "سطر <رابط التليجرام>", "PUT AT LEAST 10 DIFFERENT CAPTION PHRASINGS HERE", "x YOUR_LINK"):
+            cfg = {"post_urls": {"p1": "https://x"}, "captions": {"p1": [ph]}}
+            self.assertEqual(len(validate_config(cfg, e["db"], live=True)), 1, ph)       # live refuses a placeholder
+            self.assertEqual(validate_config(cfg, e["db"], live=False), [], ph)          # dry run may continue

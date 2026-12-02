@@ -1,4 +1,4 @@
-"""Caption wording varies every share. Same meaning, different phrasing; never an identical caption twice in a day."""
+"""Caption: with 2+ phrasings the wording varies every share (never identical twice in a day). With exactly ONE phrasing it is used verbatim."""
 import hashlib
 import random
 
@@ -27,6 +27,11 @@ def _near_dup(text, others, limit=0.7):
 def make_caption(db, day, variants, rng: random.Random, max_tries=200):
     """variants: list of phrasing strings for this page/post (provided by Ahmed). Returns (text, hash).
     Regenerates until the hash is new for the day (T19). Raises if it truly cannot (too few variants)."""
+    if len(variants) == 1:       # ONE fixed caption (Ahmed's shop line + link): used verbatim every time, no greetings, no emoji, no uniqueness rule
+        text = " ".join(variants[0].split()) if "\n" not in variants[0] else variants[0].strip()
+        h = cap_hash(text)
+        db.caption_add(day, h, text)
+        return text, h
     for _ in range(max_tries):
         v = rng.choice(variants)
         text = (rng.choice(OPENERS) + v + rng.choice(CLOSERS)).strip()

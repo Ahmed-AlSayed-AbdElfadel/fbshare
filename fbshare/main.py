@@ -10,6 +10,7 @@
 """
 import csv
 import json
+import re
 import random
 import sys
 import time
@@ -59,15 +60,22 @@ def acquire_lock(path="fbshare.lock"):
     return fh
 
 
-def validate_config(cfg, db, min_variants=10):
-    """Fail fast: every page that has groups needs a post URL and enough caption variants."""
+PLACEHOLDER_RE = re.compile(r"<[^>\n]{1,40}>|PLACEHOLDER|TELEGRAM_LINK|PUT AT LEAST|YOUR_|XXXX", re.I)
+
+
+def validate_config(cfg, db, min_variants=1, live=False):
+    """Fail fast: every page that has groups needs a post URL and at least one caption (1 = one fixed caption).
+    Live runs also refuse a caption that still holds a placeholder (e.g. the Telegram link not filled in yet)."""
     problems = []
     pages = {r["page_id"] for r in db.c.execute("SELECT DISTINCT page_id FROM groups")}
     for p in pages:
         if not (cfg.get("post_urls", {}).get(p) or "").startswith("http"):
             problems.append(f"page {p}: missing post URL in config.json")
-        if len(cfg.get("captions", {}).get(p) or []) < min_variants:
-            problems.append(f"page {p}: needs at least {min_variants} caption phrasings")
+        caps = cfg.get("captions", {}).get(p) or []
+        if len(caps) < min_variants or not all(isinstance(c, str) and c.strip() for c in caps):
+            problems.append(f"page {p}: needs at least {min_variants} non-empty caption(s)")
+        elif live and any(PLACEHOLDER_RE.search(c) for c in caps):
+            problems.append(f"page {p}: a caption still contains a placeholder (is the Telegram link filled in?)")
     return problems
 
 
@@ -98,7 +106,7 @@ def run(live=False):
     db = DB(s.db_path)
     if live and db.c.execute("SELECT COUNT(*) n FROM shares WHERE status='dry_run'").fetchone()["n"] == 0:
         raise SystemExit("Refusing --live: no completed dry run yet. Run without --live first and review the screenshots in dryrun_shots/.")
-    problems = validate_config(cfg, db)
+    problems = validate_config(cfg, db, live=live)
     if problems:
         raise SystemExit("Config problems:\n - " + "\n - ".join(problems))
     crashed = db.recover_crashed()
