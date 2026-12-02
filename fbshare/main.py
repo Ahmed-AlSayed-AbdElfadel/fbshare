@@ -3,6 +3,7 @@
   python -m fbshare.main import groups.csv   # columns: group_id,page_id,name
   python -m fbshare.main lists          # export accepted_groups.csv, rejected_groups.csv, pending_groups.csv
   python -m fbshare.main add-key        # add a second key (separate project)
+  python -m fbshare.main mark-shared GROUP_ID POST_URL [YYYY-MM-DD]   # record a share you did by hand
   python -m fbshare.main resolve GROUP_ID posted|rejected   # settle a pending group after checking it by hand
   python -m fbshare.main calibrate     # ONCE: record the click boxes (mandatory before run)
   python -m fbshare.main update        # check for a newer version now (also happens automatically before every run)
@@ -213,6 +214,19 @@ if __name__ == "__main__":
         db = DB(Settings().db_path)
         db.resolve_pending(a[1], a[2], time.time(), Settings().reject_retry_days)
         print("ok")
+    elif a[0] == "mark-shared":        # python -m fbshare.main mark-shared <group_id> <post_url> [YYYY-MM-DD]
+        if len(a) < 3:
+            raise SystemExit("usage: mark-shared GROUP_ID POST_URL [YYYY-MM-DD]")
+        db = DB(Settings().db_path)
+        g = db.group(a[1])
+        if not g:
+            raise SystemExit("unknown group id: " + a[1])
+        urls = (load_cfg().get("post_urls") or {}).get(g["page_id"])
+        if urls != a[2]:
+            raise SystemExit("POST_URL must be exactly the post URL in config.json for page %s:\n%s" % (g["page_id"], urls))
+        day = a[3] if len(a) > 3 else datetime.now().strftime("%Y-%m-%d")
+        datetime.strptime(day, "%Y-%m-%d")
+        print("recorded" if db.mark_manual_share(a[1], a[2], day, time.time()) else "already recorded", "-", g["name"])
     elif a[0] == "lists":
         export_lists(DB(Settings().db_path))
     elif a[0] == "calibrate":

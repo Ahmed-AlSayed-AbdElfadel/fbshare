@@ -155,6 +155,19 @@ class DB:
         self.c.commit()
         return cur.lastrowid
 
+    def mark_manual_share(self, gid, post_key, day, now):
+        """Record a share Ahmed did by hand, so THIS post is never sent to THIS group again.
+        Writes only a shares row. It does NOT touch groups.last_posted_at, so other posts to the group are not delayed."""
+        g = self.group(gid)
+        if not g:
+            raise ValueError("unknown group id " + str(gid))
+        if not post_key:
+            raise ValueError("post URL is empty")
+        if self.post_already_shared(gid, g["page_id"], post_key, "manual:" + day):
+            return None                                     # already recorded
+        return self.add_share(now, day, g["page_id"], "manual:" + day, gid, "posted", "manual",
+                              note="manual share recorded by hand", post_key=post_key)
+
     def update_share(self, sid, status, note="", shot=None):
         if shot is None:
             self.c.execute("UPDATE shares SET status=?, note=? WHERE id=?", (status, note, sid))

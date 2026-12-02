@@ -1300,7 +1300,29 @@ class T37_review_fixes(unittest.TestCase):
     def test_main_block_is_last(self):
         src = open(os.path.abspath(__file__), encoding="utf-8").read()
         self.assertEqual(src.rstrip().splitlines()[-2:], ['if __name__ == "__main__":', '    unittest.main(verbosity=2)'])
-        self.assertGreater(src.index('if __name__ == "__main__":'), src.rindex("\nclass T"))
+        self.assertGreater(src.rindex('if __name__ == "__main__":'), src.rindex("\nclass T"))
+
+
+class T38_mark_shared(unittest.TestCase):
+    def test_manual_share_blocks_only_that_post_for_that_group(self):
+        e = make_env(NAMES[:3])
+        db, now = e["db"], e["clock"].now()
+        day = "2026-12-02"
+        self.assertIsNotNone(db.mark_manual_share("g0", "https://post/reel", day, now))
+        self.assertIsNone(db.mark_manual_share("g0", "https://post/reel", day, now))        # idempotent
+        self.assertTrue(db.post_already_shared("g0", "p1", "https://post/reel", "other-id"))
+        self.assertFalse(db.post_already_shared("g0", "p1", "https://post/other", "other-id"))   # other post: free
+        self.assertFalse(db.post_already_shared("g1", "p1", "https://post/reel", "other-id"))    # other group: free
+        self.assertIsNone(db.group("g0")["last_posted_at"])                                      # no 3-day rotation started
+        later = now + 86400
+        ids = [r["group_id"] for r in db.eligible_groups("p1", later, "2026-12-03", 3, "https://post/other")]
+        self.assertIn("g0", ids)
+        ids = [r["group_id"] for r in db.eligible_groups("p1", later, "2026-12-03", 3, "https://post/reel")]
+        self.assertNotIn("g0", ids)
+        with self.assertRaises(ValueError):
+            db.mark_manual_share("nope", "https://post/reel", day, now)
+        with self.assertRaises(ValueError):
+            db.mark_manual_share("g0", "", day, now)
 
 
 if __name__ == "__main__":
