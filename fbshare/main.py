@@ -123,6 +123,8 @@ def run(live=False):
     s = Settings()
     s.dry_run = not live
     cfg = load_cfg()
+    if not live and isinstance(cfg.get("dry_run_groups"), int) and 1 <= cfg["dry_run_groups"] <= 50:
+        s.dry_run_groups = cfg["dry_run_groups"]
     try:
         calib = Calibration.load(s.calibration_path)
     except ValueError as e:
@@ -161,14 +163,18 @@ def run(live=False):
             sessions=[len(x) for x in sessions], dry_run=s.dry_run)
     midnight = datetime.strptime(day, "%Y-%m-%d").timestamp()
     d.hard_end = midnight + s.day_end_hour * 3600
+    if s.dry_run:
+        d.hard_end = time.time() + 4 * 3600          # a dry run is for now: no waiting for a window, no 22:30 cut-off
     try:
         for (start_min, dur, kind) in wins:
             t_start = midnight + start_min * 60
+            if s.dry_run:
+                t_start = time.time()                  # dry run: start at once
             while time.time() < t_start:
                 time.sleep(min(60, t_start - time.time()))
             profile, d.params = next_run(db, rng, f"run-{int(time.time())}", day)     # a new behaviour profile per window
             sessions = d.run_window(sessions, t_start + dur * 60)
-            if not sessions:
+            if not sessions or d.dry_stop:
                 break
     except Exception as e:                    # anything outside share_one (FailSafe while scrolling, planning errors): stop cleanly
         if not isinstance(e, StopRun):
@@ -180,6 +186,9 @@ def run(live=False):
             if e.cooldown_hours:
                 db.set_meta("cooldown_until", time.time() + e.cooldown_hours * 3600)
             print("STOPPED:", e.reason)
+    else:
+        if s.dry_run:
+            print("DRY RUN finished: %d of %d groups reached the final screen (Post was NOT clicked). Review dryrun_shots/." % (d.dry_ok, d.dry_tries))
     finally:
         mon.daily_summary(db, day)
         export_lists(db)

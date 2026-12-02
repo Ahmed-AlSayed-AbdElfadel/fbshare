@@ -1981,5 +1981,39 @@ class T45_low_fixes(unittest.TestCase):
         self.assertEqual(e["be"].region_signature(cx, cy, cw, ch), [220] * 16)
 
 
+class T40_dry_run_limit(unittest.TestCase):
+    def test_dry_run_stops_after_three_groups(self):
+        e = make_env(NAMES[:12], dry_run=True)
+        d, clock = e["d"], e["clock"]
+        sess = [[("p1", "p1-d", f"g{i}") for i in range(j, j + 5)] for j in (0, 5)]
+        left = d.run_window(sess, clock.now() + 36000)
+        self.assertTrue(d.dry_stop)
+        self.assertEqual(d.dry_ok, 3)
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertEqual(len(left), 1)                      # the second session was never started
+
+    def test_dry_run_limit_is_overridable(self):
+        e = make_env(NAMES[:12], dry_run=True)
+        e["s"].dry_run_groups = 1
+        e["d"].run_window([[("p1", "p1-d", f"g{i}") for i in range(4)]], e["clock"].now() + 36000)
+        self.assertEqual(e["d"].dry_ok, 1)
+
+    def test_live_ignores_the_dry_limit(self):
+        e = make_env(NAMES[:6])
+        e["s"].dry_run_groups = 1
+        e["d"].run_session([("p1", "p1-d", f"g{i}") for i in range(3)])
+        self.assertFalse(e["d"].dry_stop)
+
+    def test_dry_run_gives_up_when_nothing_reaches_the_final_screen(self):
+        e = make_env(NAMES[:12], dry_run=True)
+        e["d"].run_session([("p1", "p1-d", "nope%d" % i) for i in range(12)])
+        self.assertLessEqual(e["d"].dry_tries, 9)
+
+    def test_main_skips_the_window_wait_in_dry_run(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "fbshare", "main.py"), encoding="utf-8").read()
+        self.assertIn("t_start = time.time()", src)
+        self.assertIn("d.dry_stop", src)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

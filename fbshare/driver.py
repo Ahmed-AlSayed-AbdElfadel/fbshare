@@ -84,6 +84,9 @@ class Driver:
         self.last_share_end = 0.0
         self.hard_end = None                # epoch seconds: never start a group after this
         self.stop_reason = None
+        self.dry_ok = 0                     # dry run: groups that reached the final screen
+        self.dry_tries = 0
+        self.dry_stop = False               # dry run: enough groups seen, end the run
         self.window_end = None              # epoch seconds: the current window's end (breaks/waits never cross it)
 
     # ------------------------------------------------------------------ helpers
@@ -752,7 +755,15 @@ class Driver:
         for (page, post_id, gid) in session:
             if self.window_end and self.clock() >= self.window_end:
                 break                                        # the window is over: the rest stays unrecorded and eligible tomorrow
-            out.append(self.share_one(page, post_id, gid))
+            r = self.share_one(page, post_id, gid)
+            out.append(r)
+            if self.s.dry_run:
+                self.dry_tries += 1
+                self.dry_ok += (r == "dry_run")
+                n = max(1, int(getattr(self.s, "dry_run_groups", 3)))
+                if self.dry_ok >= n or self.dry_tries >= 3 * n:
+                    self.dry_stop = True
+                    break
         return out
 
     def run_window(self, sessions, window_end_ts):
@@ -762,6 +773,8 @@ class Driver:
         while left and self.clock() < window_end_ts:
             sess = left.pop(0)
             self.run_session(sess)
+            if self.dry_stop:
+                break
             if not left or self.clock() >= window_end_ts:
                 break
             self.browse_feed()

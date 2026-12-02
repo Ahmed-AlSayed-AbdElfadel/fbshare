@@ -52,4 +52,5 @@ class Settings:
     dryrun_dir: str = "dryrun_shots"
     sig_tolerance: float = 28.0           # mean gray-level difference (0-255) allowed between calibration and the screen before a click
     dry_run: bool = True                   # stop before the final Post click
+    dry_run_groups: int = 3                # a dry run ends after this many groups reached the final screen (and never waits for a window)
     cooldown_hours_on_block: int = 24
