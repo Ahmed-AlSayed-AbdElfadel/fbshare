@@ -1097,3 +1097,109 @@ class T35_single_fixed_caption(unittest.TestCase):
             cfg = {"post_urls": {"p1": "https://x"}, "captions": {"p1": [ph]}}
             self.assertEqual(len(validate_config(cfg, e["db"], live=True)), 1, ph)       # live refuses a placeholder
             self.assertEqual(validate_config(cfg, e["db"], live=False), [], ph)          # dry run may continue
+
+
+class T36_multi_monitor(unittest.TestCase):
+    def backend(self, vs=(0, 0, 3840, 1080)):
+        from fbshare.human import PyAutoGuiBackend
+        be = PyAutoGuiBackend.__new__(PyAutoGuiBackend)        # no pyautogui needed: only the capture helpers are exercised
+        be.virtual_screen = lambda: vs
+        return be
+
+    def fake_grab(self, color, calls):
+        from PIL import Image
+        def grab(bbox=None, include_layered_windows=False, all_screens=False, xdisplay=None, **kw):
+            calls.append((bbox, all_screens))
+            w = (bbox[2] - bbox[0]) if bbox else 100
+            h = (bbox[3] - bbox[1]) if bbox else 100
+            return Image.new("RGB", (w, h), color)
+        return grab
+
+    def test_capture_uses_all_screens_with_virtual_coordinates(self):
+        from PIL import ImageGrab
+        be = self.backend()
+        calls = []
+        orig = ImageGrab.grab
+        ImageGrab.grab = self.fake_grab((200, 100, 50), calls)
+        try:
+            sig = be.region_signature(-1900.0, 120.0, 90, 30)            # a box on a monitor LEFT of the primary (negative x)
+            be._grab()
+        finally:
+            ImageGrab.grab = orig
+        self.assertEqual(len(sig), 256)
+        self.assertEqual(calls[0], ((-1900, 120, -1810, 150), True))        # exact virtual-desktop bbox, all_screens=True
+        self.assertEqual(calls[1][1], True)
+
+    def test_black_capture_raises(self):
+        from PIL import ImageGrab
+        be = self.backend()
+        orig = ImageGrab.grab
+        ImageGrab.grab = self.fake_grab((0, 0, 0), [])
+        try:
+            with self.assertRaises(RuntimeError):
+                be.region_signature(1920, 100, 90, 30)                   # what a secondary monitor looked like with the old primary-only grab
+        finally:
+            ImageGrab.grab = orig
+
+    def test_black_capture_stops_the_run_not_a_blind_click(self):
+        e = make_env(NAMES[:3])
+        e["be"].region_signature = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("black"))
+        with self.assertRaises(StopRun) as c:
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertIn("capture problem", c.exception.reason)
+        self.assertEqual(e["w"].post_clicks, 0)
+        e2 = make_env(NAMES[:3])
+        e2["be"].screenshot = lambda: (_ for _ in ()).throw(RuntimeError("black"))
+        with self.assertRaises(StopRun):
+            e2["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e2["be"].moves, 0)
+
+    def test_window_must_be_inside_virtual_screen(self):
+        be = self.backend((0, 0, 3840, 1080))
+        be.check_display((1930, 0, 1920, 1080))                                  # on the right-hand monitor: fine
+        be.check_display((-8, -8, 1936, 1096))                                   # maximized overhang: within tolerance
+        with self.assertRaises(RuntimeError):
+            be.check_display((3000, 0, 1920, 1080))                              # sticks out of the desktop
+        neg = self.backend((-1920, 0, 3840, 1080))                               # external monitor left of the primary
+        neg.check_display((-1920, 0, 1920, 1080))
+        with self.assertRaises(RuntimeError):
+            neg.check_display((-2500, 0, 1920, 1080))
+        e = make_env(NAMES[:3])
+        e["w"].outside_screen = True
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_dpi_awareness_set_before_pyautogui_and_fallbacks(self):
+        import re, types, fbshare.dpi as dpi
+        # no module imports pyautogui at import time, and the package __init__ sets awareness first
+        pkg = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fbshare")
+        for f in os.listdir(pkg):
+            if f.endswith(".py"):
+                self.assertIsNone(re.search(r"^(import|from)\s+pyautogui", open(os.path.join(pkg, f), encoding="utf-8").read(), re.M), f)
+        self.assertIn("dpi.set_per_monitor()", open(os.path.join(pkg, "__init__.py")).read())
+        # v2 call first, then the older API, never raises
+        import ctypes
+        seen = []
+        class U:
+            def SetProcessDpiAwarenessContext(self, ctx):
+                seen.append(("ctx", ctx.value)); return 1
+        class S:
+            def SetProcessDpiAwareness(self, v):
+                seen.append(("shcore", v)); return 0
+        class Win: user32, shcore = U(), S()
+        old_platform, old_windll = dpi.sys.platform, getattr(ctypes, "windll", None)
+        dpi.sys.platform = "win32"; ctypes.windll = Win()
+        try:
+            self.assertEqual(dpi.set_per_monitor(), "v2")
+            self.assertEqual(seen[0], ("ctx", ctypes.c_void_p(-4).value))      # the handle value -4 (PER_MONITOR_AWARE_V2)
+            U.SetProcessDpiAwarenessContext = lambda self, ctx: 0
+            self.assertEqual(dpi.set_per_monitor(), "v1")
+            S.SetProcessDpiAwareness = lambda self, v: (_ for _ in ()).throw(OSError("denied"))
+            self.assertEqual(dpi.set_per_monitor(), "none")                       # refused: no crash
+        finally:
+            dpi.sys.platform = old_platform
+            if old_windll is None:
+                del ctypes.windll
+            else:
+                ctypes.windll = old_windll

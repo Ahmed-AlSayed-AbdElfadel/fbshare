@@ -138,7 +138,11 @@ def run_calibrate(be, path="calibration.json", ask=input, sleep=time.sleep, out=
             if not (r1[0] <= x1 and x2 <= r1[0] + r1[2] and r1[1] <= y1 and y2 <= r1[1] + r1[3]):
                 out("!! المربع خارج نافذة كروم. كرر العنصر ده.")
                 continue
-            sig = be.region_signature(x1, y1, w, h)
+            try:
+                sig = be.region_signature(x1, y1, w, h)
+            except RuntimeError as e:
+                out(f"!! مش قادر يصوّر الشاشة ({e}). لازم كروم يكون على الشاشة الرئيسية (Main display). كرر العنصر ده.")
+                continue
             points[name] = {"box": [x1 - r1[0], y1 - r1[1], w, h], "sig": sig, "check": check}
             out(f"   تمام [{name}] مربع {w}x{h}")
             break

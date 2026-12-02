@@ -78,11 +78,6 @@ class PyAutoGuiBackend:
     """Real OS-level input. Requires: pip install pyautogui pillow (Windows)."""
     def __init__(self, rng=None):
         import pyautogui
-        try:                                  # real pixels on scaled Windows displays (125%/150%)
-            import ctypes
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
-        except Exception:
-            pass
         pyautogui.FAILSAFE = True   # slam the mouse into a screen corner to abort
         pyautogui.PAUSE = 0
         self.pg = pyautogui
@@ -205,9 +200,34 @@ class PyAutoGuiBackend:
             raise RuntimeError("no visible Chrome window found")
         return max(found)[1]
 
+    def _grab(self, x=None, y=None, w=None, h=None):
+        """Screenshot of ANY monitor. pyautogui.screenshot() only sees the primary monitor, so Pillow grabs the whole virtual
+        desktop and crops. Coordinates are virtual-desktop pixels (negative on a monitor left of / above the primary)."""
+        from PIL import ImageGrab
+        if x is None:
+            img = ImageGrab.grab(all_screens=True)
+        else:
+            img = ImageGrab.grab(bbox=(int(x), int(y), int(x) + max(1, int(w)), int(y) + max(1, int(h))), all_screens=True)
+        if img.convert("L").getextrema()[1] <= 2:
+            raise RuntimeError("screenshot is completely black (wrong monitor or capture problem)")
+        return img
+
+    def virtual_screen(self):
+        """(left, top, width, height) of the whole desktop across all monitors."""
+        import ctypes
+        m = ctypes.windll.user32.GetSystemMetrics
+        return (m(76), m(77), m(78), m(79))        # SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN
+
+    def check_display(self, rect, tolerance=16):
+        """The Chrome window must lie inside the virtual desktop (a maximized window overhangs by ~8 px, hence the tolerance)."""
+        vl, vt, vw, vh = self.virtual_screen()
+        l, t, w, h = rect
+        if l < vl - tolerance or t < vt - tolerance or l + w > vl + vw + tolerance or t + h > vt + vh + tolerance:
+            raise RuntimeError(f"Chrome window {rect} is outside the screen area {(vl, vt, vw, vh)}")
+
     def region_signature(self, x, y, w, h, n=16):
         """16x16 grayscale fingerprint of a screen rectangle (list of 0-255 ints)."""
-        img = self.pg.screenshot(region=(int(x), int(y), max(1, int(w)), max(1, int(h)))).convert("L")
+        img = self._grab(x, y, w, h).convert("L")
         from PIL import Image
         return list(img.resize((n, n), Image.BILINEAR).getdata())
 
@@ -215,7 +235,8 @@ class PyAutoGuiBackend:
         """Full Chrome window screenshot for the dry-run review folder."""
         import os
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        img = self.pg.screenshot(region=self.window_rect())
+        l, t, w, h = self.window_rect()
+        img = self._grab(l, t, w, h)
         img.convert("RGB").save(path, "JPEG", quality=70)
 
     def is_locked(self):
@@ -254,7 +275,7 @@ class PyAutoGuiBackend:
     def screenshot_jpeg(self, region=None, max_width=960, quality=75):
         """Returns (jpeg_bytes, scale, (offset_x, offset_y)). Coordinates from vision map back with map_point()."""
         import io
-        img = self.pg.screenshot(region=region)
+        img = self._grab(*region) if region else self._grab()
         scale = 1.0
         if img.width > max_width:
             scale = max_width / img.width

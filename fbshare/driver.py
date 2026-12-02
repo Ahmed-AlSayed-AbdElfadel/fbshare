@@ -89,7 +89,10 @@ class Driver:
         for _ in range(3):                       # the window must hold still around the screenshot (T18)
             self.wait_unlocked()
             before = self.rect()
-            jpeg, scale, off, size = self.b.screenshot()
+            try:
+                jpeg, scale, off, size = self.b.screenshot()
+            except RuntimeError as e:
+                raise StopRun(f"screen capture problem: {e}")
             rect = self.rect()
             if rect == before:
                 break
@@ -152,9 +155,12 @@ class Driver:
     def need_calib(self):
         if self.calib is None:
             raise StopRun("not calibrated: run  python -m fbshare.main calibrate  first")
+        rect = self.rect()
         try:
-            self.calib.check_window(self.rect())
-        except ValueError as e:
+            self.calib.check_window(rect)
+            if hasattr(self.b, "check_display"):
+                self.b.check_display(rect)
+        except (ValueError, RuntimeError) as e:
             raise StopRun(str(e))
 
     def snap(self, step):
@@ -186,7 +192,10 @@ class Driver:
             raise SkipGroup("failed", "window moved before click")
         bx, by, bw, bh = self.calib.box(name)
         if self.calib.check_pixels(name):
-            sig = self.b.region_signature(rect[0] + bx, rect[1] + by, bw, bh)
+            try:
+                sig = self.b.region_signature(rect[0] + bx, rect[1] + by, bw, bh)
+            except RuntimeError as e:                           # blank / failed capture: the guard cannot see, so never click
+                raise StopRun(f"screen capture problem before '{step}': {e}")
             if self.calib.sig_diff(name, sig) > self.s.sig_tolerance:
                 self.screen_changed(name, step)
         if self.rect() != rect:

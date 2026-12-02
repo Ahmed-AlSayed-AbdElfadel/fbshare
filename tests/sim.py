@@ -115,6 +115,10 @@ class SimBackend:
             ok = False                       # grey button looks different from the calibrated blue one
         return [100] * 16 if ok else [220] * 16
 
+    def check_display(self, rect):
+        if getattr(self.w, "outside_screen", False):
+            raise RuntimeError("Chrome window is outside the screen area")
+
     def window_rect(self):
         if self.w.chrome_inactive:
             raise RuntimeError("Chrome is not the active window")
