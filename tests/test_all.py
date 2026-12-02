@@ -1325,5 +1325,40 @@ class T38_mark_shared(unittest.TestCase):
             db.mark_manual_share("g0", "", day, now)
 
 
+class T39_calibration_sanity(unittest.TestCase):
+    FakeBE = T32_calibrate_command.FakeBE
+
+    def run_cal(self, first, answers, msgs=None, replace_share=False):
+        from fbshare.calibration import run_calibrate
+        pos = list(first) + T32_calibrate_command.corners(self)[2 if replace_share else 0:]
+        it = iter(answers)
+        path = "/tmp/_cal_z.json"
+        cal = run_calibrate(self.FakeBE(pos), path, ask=lambda m: next(it), sleep=lambda s: None,
+                            out=(msgs.append if msgs is not None else (lambda *a: None)))
+        if os.path.exists(path):
+            os.remove(path)
+        return cal
+
+    REST = ["", "", "s", "", "", "", "", "s", "", "", "", ""]      # search, result1, caption, post (menu_group/next skipped)
+
+    def test_small_box_warns_and_redo_replaces_it(self):
+        msgs = []
+        # share first tried as a 19x11 icon box -> warned, user types r -> redone with the normal 80x30 box
+        cal = self.run_cal([(100, 100), (119, 111)], ["نعم", "", "", "r", "", ""] + self.REST[2:], msgs)
+        self.assertEqual(cal.box("share")[2:], (80, 30))
+        self.assertTrue(any("19x11" in m for m in msgs))
+
+    def test_small_box_can_be_kept(self):
+        msgs = []
+        cal = self.run_cal([(100, 100), (119, 111)], ["نعم", "", "", ""] + self.REST[2:], msgs)
+        self.assertEqual(cal.box("share")[2:], (19, 11))
+
+    def test_reverse_corner_order_is_noted_and_fixed(self):
+        msgs = []
+        cal = self.run_cal([(180, 130), (100, 100)], ["نعم", "", ""] + self.REST[2:], msgs, replace_share=True)
+        self.assertEqual(cal.box("share"), (100, 100, 80, 30))
+        self.assertTrue(any("معكوس" in m for m in msgs))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

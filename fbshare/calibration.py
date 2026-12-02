@@ -27,6 +27,7 @@ POINTS = [
 ]
 NAMES = [p[0] for p in POINTS]
 SIG_N = 16
+MIN_W, MIN_H = 30, 16      # smaller than this is almost certainly "icon only", not the whole button
 
 
 class Calibration:
@@ -101,6 +102,7 @@ def _wait(seconds, sleep, out):
 def run_calibrate(be, path="calibration.json", ask=input, sleep=time.sleep, out=print, seconds=6):
     """Interactive. be needs position(), chrome_rect_any(), region_signature(x, y, w, h)."""
     out("=== معايرة fbshare ===")
+    out("شغل البرنامج من Windows Terminal (مش CMD القديم) عشان العربي يظهر صح.")
     out("اقفل أي إشعارات. كروم يكون ماكسيمايز وزوم 100%. ماتحركش النافذة طول المعايرة.")
     if ask("الزوم 100% ؟ اكتب نعم واضغط Enter: ").strip() not in ("نعم", "yes", "y", "Y"):
         out("اضبط الزوم 100% (Ctrl+0) وشغل الأمر تاني.")
@@ -134,12 +136,18 @@ def run_calibrate(be, path="calibration.json", ask=input, sleep=time.sleep, out=
                 continue
             if window is None:
                 window = (r1[2], r1[3])
+            if p2[0] < p1[0] or p2[1] < p1[1]:
+                out("   ملاحظة: الركنين اتدخلوا بترتيب معكوس. اتصلح تلقائي، مفيش مشكلة.")
             x1, x2 = sorted((p1[0], p2[0]))
             y1, y2 = sorted((p1[1], p2[1]))
             w, h = x2 - x1, y2 - y1
             if w < 6 or h < 6:
                 out("!! المربع صغير جدا. لازم الركنين مختلفين (أكبر من 6 بيكسل). كرر العنصر ده.")
                 continue
+            if w < MIN_W or h < MIN_H:
+                out(f"!! تحذير: مربع [{name}] طلع {w}x{h} وده صغير. غالبا حطيت الماوس على الأيقونة بس مش على الزر كله.")
+                if ask("اضغط Enter لو الزر فعلا صغير كده، أو اكتب r عشان تعيد العنصر ده: ").strip().lower() == "r":
+                    continue
             if not (r1[0] <= x1 and x2 <= r1[0] + r1[2] and r1[1] <= y1 and y2 <= r1[1] + r1[3]):
                 out("!! المربع خارج نافذة كروم. كرر العنصر ده.")
                 continue
