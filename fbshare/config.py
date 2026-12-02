@@ -24,6 +24,14 @@ class Settings:
     vision_rpm_internal: int = 9           # keep under the 15 RPM project limit
     vision_min_confidence: float = 0.6
     quota_switch_ratio: float = 0.8
+    # vision-located Share button (v3.1.0) and interactive recovery
+    share_vision_min_confidence: float = 0.7
+    share_region_scale: float = 3.0       # the found Share button must lie inside the calibrated [share] box enlarged this many times
+    share_max_shift_x: float = 0.8        # the found button's centre may differ from the calibrated centre by at most this x the calibrated width ...
+    share_max_shift_y: float = 1.5        # ... and this x the calibrated height (a neighbouring Like/Comment button is about 1 width away)
+    interactive_recovery: bool = True     # pause + tell Ahmed what to do, instead of stopping the run, for recoverable problems
+    recovery_timeout_min: int = 30        # nobody answered the pause for this long: the run stops cleanly
+    max_recoveries_per_step: int = 3
     models: List[dict] = field(default_factory=lambda: [
         {"id": "gemini-3.5-flash-lite", "rpd": 500, "rpm": 15},
         {"id": "gemini-3.1-flash-lite", "rpd": 500, "rpm": 15},

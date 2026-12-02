@@ -8,6 +8,7 @@ from datetime import datetime
 from .db import norm_name
 from .captions import make_caption
 from .human import map_norm, click_jitter
+from .calibration import pick_in_box
 from .schedule import lognormal_gap, skewed_break
 from .vision import VisionUnavailable
 
@@ -28,6 +29,16 @@ T_FINAL = ("FINAL CHECK. found=true ONLY if a blue button labelled \"نشر\" (P
            "In text put: GROUP NAME || POSTING NAME (the group the post goes to, a trailing '...' if cut off, then two vertical bars, then the name of the profile/page posting).")
 
 
+T_SHARE = ("Find the SHARE button of the main post: the button labelled \"مشاركة\" (or \"Share\") with an arrow icon, in the row of action buttons "
+           "(like / comment / share) directly under the post. found=true ONLY if you clearly see it. x,y = centre of the WHOLE button (icon and label "
+           "together). w,h = width and height of the WHOLE button (always give them). In text put the exact label written on that button. "
+           "Do NOT return the like or comment button, a share counter, a share icon inside a video or on a different post. "
+           "If there are several Share buttons, choose the one under the main post.")
+
+STEP_AR = {"share_button": "زر مشاركة", "menu_group": "خيار المشاركة في جروب", "search_box": "خانة البحث", "first_result": "أول نتيجة",
+           "next_button": "زر التالي", "caption_box": "خانة الكلام", "post_button": "زر نشر"}
+
+
 class StopRun(Exception):
     """Whole run stops (login, block, checkpoint, vision down, lock for too long)."""
     def __init__(self, reason, cooldown_hours=0):
@@ -43,7 +54,7 @@ class SkipGroup(Exception):
 
 class Driver:
     def __init__(self, db, settings, backend, vision, monitor, rng=None, clock=time.time, sleep=time.sleep,
-                 captions=None, post_urls=None, local_hour=None, page_names=None, calib=None):
+                 captions=None, post_urls=None, local_hour=None, page_names=None, calib=None, ask=None, out=print):
         self.db, self.s, self.b, self.v, self.mon = db, settings, backend, vision, monitor
         self.rng = rng or random.Random()
         self.clock, self.sleep = clock, sleep
@@ -51,6 +62,9 @@ class Driver:
         self.post_urls = post_urls or {}    # page -> url of today's post to share
         self.page_names = page_names or {}  # page -> Facebook identity name the share must be made AS (empty = personal account mode)
         self.calib = calib
+        self.ask = ask                      # ask(prompt, timeout_s) -> text | None. None = no console: recoverable problems stop as before
+        self.out = out
+        self.no_recover = False             # True from the final guards on: nothing at/after the Post decision pauses, it stops
         self.snap_n = 0
         self.cur_group = ""
         self.identity_page = None           # page whose identity the browser is believed to be using now
@@ -77,12 +91,58 @@ class Driver:
 
     def rect(self):
         """Chrome window rectangle. If Chrome is not the active window, wait a little, then stop the run (never click elsewhere)."""
-        for _ in range(4):
-            try:
-                return self.b.window_rect()
-            except RuntimeError:
-                self.sleep(self.rng.uniform(3, 6))
+        for rnd in range(self.s.max_recoveries_per_step + 1):
+            for _ in range(4):
+                try:
+                    return self.b.window_rect()
+                except RuntimeError:
+                    self.sleep(self.rng.uniform(3, 6))
+            if rnd >= self.s.max_recoveries_per_step:
+                break
+            self.recover("chrome_not_active", "نافذة كروم مش هي النافذة الأمامية. اضغط على نافذة كروم (على شريط العنوان) عشان تبقى قدام وماتغطيهاش بأي برنامج.",
+                         StopRun("Chrome is not the active window"), "window")
         raise StopRun("Chrome is not the active window")
+
+    def can_recover(self):
+        return self.ask is not None and not self.no_recover and self.s.interactive_recovery
+
+    def recover(self, kind, instruction, fallback, step=""):
+        """Recoverable problem: save a screenshot, tell Ahmed exactly what to do, wait. Enter = retry this step,
+        s = skip this group, q = stop the run cleanly. Without a console, or after the final guards, raise `fallback` instead."""
+        if not self.can_recover():
+            raise fallback
+        try:
+            jpeg = self.b.screenshot()[0]
+            self.mon.decision_shot(jpeg, "pause_" + kind, failure=True)
+        except Exception:
+            pass
+        self.mon.log(event="pause", kind=kind, step=step, group=self.cur_group)
+        self.out("")
+        self.out("\a=== البرنامج وقف مؤقتا (ماضغطش حاجة) ===")
+        self.out(instruction)
+        self.out("لما تخلص:  Enter = جرب الخطوة دي تاني   |   s = اتخطى الجروب ده   |   q = وقف البرنامج بأمان")
+        ans = self.ask("> ", self.s.recovery_timeout_min * 60)
+        if ans is None:
+            raise StopRun(f"nobody answered the pause for {self.s.recovery_timeout_min} minutes")
+        a = ans.strip().lower()
+        if a == "q":
+            raise StopRun("stopped by you (q)")
+        if a == "s":
+            raise SkipGroup("skipped", "skipped by you during recovery")
+        self.sleep(self.rng.uniform(1.5, 3.0))
+
+    def read_until(self, task, accept, fail_note, instruction, esc_on_fail=False):
+        """Read a screen; if it is not the expected one, pause (when possible) and read again. Same SkipGroup as before when not."""
+        for i in range(self.s.max_recoveries_per_step + 1):
+            res = self.read(task)
+            if accept(res):
+                return res
+            if i >= self.s.max_recoveries_per_step or not self.can_recover():
+                break
+            self.recover("unexpected_screen", instruction, SkipGroup("failed", fail_note), "read")
+        if esc_on_fail:
+            self.esc(3)
+        raise SkipGroup("failed", fail_note)
 
     def see(self, task, failure_tag=None):
         """Screenshot -> vision. Returns (result, scale, offset, rect). Handles the page_state gates."""
@@ -155,13 +215,18 @@ class Driver:
     def need_calib(self):
         if self.calib is None:
             raise StopRun("not calibrated: run  python -m fbshare.main calibrate  first")
-        rect = self.rect()
-        try:
-            self.calib.check_window(rect)
-            if hasattr(self.b, "check_display"):
-                self.b.check_display(rect)
-        except (ValueError, RuntimeError) as e:
-            raise StopRun(str(e))
+        for i in range(self.s.max_recoveries_per_step + 1):
+            rect = self.rect()
+            try:
+                self.calib.check_window(rect)
+                if hasattr(self.b, "check_display"):
+                    self.b.check_display(rect)
+                return
+            except (ValueError, RuntimeError) as e:
+                if i >= self.s.max_recoveries_per_step or not self.can_recover():
+                    raise StopRun(str(e))
+                self.recover("window_size", "حجم أو مكان نافذة كروم مختلف عن وقت المعايرة (" + str(e) + "). اعمل Maximize لنافذة كروم على الشاشة الرئيسية، والزوم 100% (Ctrl+0).",
+                             StopRun(str(e)), "window")
 
     def snap(self, step):
         """Dry run only: save a full screenshot after each step for Ahmed's review."""
@@ -184,20 +249,32 @@ class Driver:
 
     def pclick(self, name, step, before_click=None, expect_rect=None):
         """Click a random point inside the calibrated box. BEFORE the click: Chrome in front, window size as calibrated,
-        window still, and the box still looks like it did at calibration. Any difference stops the whole run."""
-        self.need_calib()
-        self.wait_unlocked()
-        rect = self.rect()
-        if expect_rect is not None and rect != expect_rect:
-            raise SkipGroup("failed", "window moved before click")
-        bx, by, bw, bh = self.calib.box(name)
-        if self.calib.check_pixels(name):
-            try:
-                sig = self.b.region_signature(rect[0] + bx, rect[1] + by, bw, bh)
-            except RuntimeError as e:                           # blank / failed capture: the guard cannot see, so never click
-                raise StopRun(f"screen capture problem before '{step}': {e}")
-            if self.calib.sig_diff(name, sig) > self.s.sig_tolerance:
-                self.screen_changed(name, step)
+        window still, and the box still looks like it did at calibration. A difference PAUSES (Ahmed fixes the screen, Enter retries)
+        for every box except Post. For Post, or without a console, it stops the whole run."""
+        tries = 0
+        while True:
+            self.need_calib()
+            self.wait_unlocked()
+            rect = self.rect()
+            if expect_rect is not None and rect != expect_rect:
+                raise SkipGroup("failed", "window moved before click")
+            bx, by, bw, bh = self.calib.box(name)
+            changed = False
+            if self.calib.check_pixels(name):
+                try:
+                    sig = self.b.region_signature(rect[0] + bx, rect[1] + by, bw, bh)
+                except RuntimeError as e:                           # blank / failed capture: the guard cannot see, so never click
+                    raise StopRun(f"screen capture problem before '{step}': {e}")
+                changed = self.calib.sig_diff(name, sig) > self.s.sig_tolerance
+            if changed:
+                if name == "post" or tries >= self.s.max_recoveries_per_step or not self.can_recover():
+                    self.screen_changed(name, step)
+                tries += 1
+                self.recover("screen_changed", "الشاشة قدام \"%s\" مش شبه وقت المعايرة. غالبا في فيديو شغال أو إعلان أو إشعار (تليجرام مثلا) أو نافذة مفتوحة فوق، "
+                             "أو الشاشة مش في الخطوة الصح. صورة الشاشة اتحفظت في logs/shots. اقفل اللي فوق أو رجّع الشاشة زي ما كانت قبل الخطوة دي بالظبط." % STEP_AR.get(step, step),
+                             StopRun("screen changed"), step)
+                continue
+            break
         if self.rect() != rect:
             raise SkipGroup("failed", "window moved before click")
         ox, oy = self.calib.pick(name, self.rng)
@@ -206,6 +283,64 @@ class Driver:
         self.b.move_click(rect[0] + ox, rect[1] + oy, self.params)
         self.sleep(self.rng.uniform(0.6, 1.6))
         self.snap(step)
+
+    def share_box(self, res, scale, off, rect, size):
+        """Validate a vision answer for the Share button. Returns (screen_box, None) or (None, reason)."""
+        k = self.s.share_region_scale
+        if not res.get("found"):
+            return None, "not found"
+        if res.get("confidence", 0) < self.s.share_vision_min_confidence:
+            return None, "low confidence %.2f" % res.get("confidence", 0)
+        w, h = res.get("w"), res.get("h")
+        if not (isinstance(w, (int, float)) and isinstance(h, (int, float))):
+            return None, "no button size"
+        label = (res.get("text") or "").strip().lower()
+        if "مشاركة" not in label and "share" not in label:
+            return None, "label read on the button is not Share (%s)" % label[:20]
+        cx, cy = map_norm(res["x"], res["y"], size, scale, off)
+        wpx, hpx = w / 1000.0 * size[0] / scale, h / 1000.0 * size[1] / scale
+        rx0, ry0 = cx - wpx / 2.0 - rect[0], cy - hpx / 2.0 - rect[1]
+        rx1, ry1 = rx0 + wpx, ry0 + hpx
+        x0, y0, x1, y1 = self.calib.share_region(k)
+        if not (x0 <= rx0 and y0 <= ry0 and rx1 <= x1 and ry1 <= y1):
+            return None, "outside the safe area"
+        cb = self.calib.box("share")
+        ccx, ccy = cb[0] + cb[2] / 2.0, cb[1] + cb[3] / 2.0
+        if (abs((rx0 + rx1) / 2.0 - ccx) > self.s.share_max_shift_x * max(cb[2], 60)
+                or abs((ry0 + ry1) / 2.0 - ccy) > self.s.share_max_shift_y * max(cb[3], 24)):
+            return None, "too far from the usual place"
+        if wpx < 0.3 * max(cb[2], 60) or hpx < 0.3 * max(cb[3], 24):
+            return None, "found box too small (%dx%d)" % (wpx, hpx)
+        return (cx - wpx / 2.0, cy - hpx / 2.0, wpx, hpx), None
+
+    def click_share(self):
+        """The Share button is FOUND LIVE by vision each time (the post page is freshly loaded). Bounded by: label read must say Share,
+        confidence >= 0.7, size given, the whole box inside the enlarged calibrated area. Otherwise: pause for Ahmed, never a blind click."""
+        tries = 0
+        while True:
+            self.need_calib()
+            self.wait_unlocked()
+            res, scale, off, rect, size = self.see(T_SHARE)
+            box, why = self.share_box(res, scale, off, rect, size)
+            if box is not None and self.rect() != rect:
+                box, why = None, "window moved"
+            if box is not None:
+                sx, sy = pick_in_box(box, self.rng)
+                self.mon.log(event="share_located", box=[round(v) for v in box], conf=res.get("confidence"), group=self.cur_group)
+                self.b.move_click(sx, sy, self.params)
+                self.sleep(self.rng.uniform(0.6, 1.6))
+                self.snap("share_button")
+                return
+            tries += 1
+            if tries > self.s.max_recoveries_per_step:
+                raise SkipGroup("failed", "share button not found safely: " + why)
+            if why in ("outside the safe area", "too far from the usual place"):
+                ins = ("لقيت شيء شبه زر \"مشاركة\" لكن بعيد عن مكانه المعتاد، وماضغطتش عليه. ده غالبا معناه إن الصفحة مش من فوق أو شكل الصفحة اتغير. "
+                       "اعمل رفرش للصفحة (F5) وسيب البوست ظاهر من فوق من غير سكرول.")
+            else:
+                ins = ("مش قادر ألاقي زر \"مشاركة\" بوضوح (%s) وماضغطتش حاجة. تأكد إن البوست ظاهر من فوق وزر \"مشاركة\" تحت البوست ظاهر، "
+                       "ومفيش فيديو شغال أو إعلان أو إشعار فوقه. لو محتاج اعمل رفرش للصفحة (F5) أو سكرول لحد ما الزر يظهر." % why)
+            self.recover("share_not_found", ins, SkipGroup("failed", "share button not found safely: " + why), "share_button")
 
     def names_match(self, shown, g):
         """Exact (normalized) equality. A name cut off with a visible '...' is accepted only when the visible part is
@@ -243,6 +378,7 @@ class Driver:
         now = self.clock()
         base = dict(page=page, post=post_id, group=gid, key=self.post_urls.get(page, ""))
         self.cur_group = gid
+        self.no_recover = False
         self.snap_n = 0
         # ---- pre-checks (the DB re-checks every rule right before the share, T8/T17)
         if g is None or g["page_id"] != page:
@@ -296,16 +432,18 @@ class Driver:
                 caption, chash = make_caption(self.db, day, self.captions.get(page) or ["مشاركة"], self.rng)
             except RuntimeError:
                 raise SkipGroup("failed", "not enough caption variants to stay unique today")
-            self.pclick("share", "share_button")
-            where = self.read(T_MENU_OR_PICKER).get("text", "").strip().lower()
+            self.click_share()
+            where = self.read_until(T_MENU_OR_PICKER, lambda r: (r.get("text") or "").strip().lower().startswith(("menu", "picker")),
+                                    "neither a share menu nor the group picker is visible",
+                                    "بعد الضغط على \"مشاركة\" مفيش قايمة مشاركة ولا شاشة اختيار الجروبات ظاهرة. غالبا في إعلان أو فيديو أو إشعار فوق الشاشة. "
+                                    "اقفله، وخلي قايمة المشاركة أو شاشة \"مشاركة مع\" ظاهرة.").get("text", "").strip().lower()
             if where.startswith("menu"):
                 if not self.calib.has("menu_group"):
                     raise StopRun("a share menu appeared but 'menu_group' was not calibrated: run calibrate again")
                 self.pclick("menu_group", "menu_group")
-                if not self.read(T_PICKER).get("text", "").strip().lower().startswith("picker"):
-                    raise SkipGroup("failed", "group picker did not open after the menu click")
-            elif not where.startswith("picker"):
-                raise SkipGroup("failed", "neither a share menu nor the group picker is visible")
+                self.read_until(T_PICKER, lambda r: (r.get("text") or "").strip().lower().startswith("picker"),
+                                "group picker did not open after the menu click",
+                                "شاشة اختيار الجروبات (\"مشاركة مع\") ماظهرتش بعد اختيار الخيار من القايمة. اقفل أي حاجة فوق الشاشة وافتح الشاشة دي.")
             self.pclick("search", "search_box")
             self.b.type_text(g["name"], self.params)       # full name: with a fixed first-result click a partial name only adds wrong rows
             self.sleep(self.rng.uniform(1.5, 3.0))
@@ -320,12 +458,14 @@ class Driver:
                     self.esc(3)
                     raise SkipGroup("failed", "the التالي button is not active (read: %s)" % nxt[:20])
                 self.pclick("next", "next_button")
-            if not self.read(T_PREVIEW).get("text", "").strip().lower().startswith("preview"):
-                self.esc(3)
-                raise SkipGroup("failed", "the preview screen with نشر did not open")
+            self.read_until(T_PREVIEW, lambda r: (r.get("text") or "").strip().lower().startswith("preview"),
+                            "the preview screen with نشر did not open",
+                            "شاشة المعاينة (اللي فيها زر \"نشر\") مش ظاهرة. اقفل أي حاجة فوق الشاشة وخلي شاشة المعاينة ظاهرة. ماتضغطش \"نشر\".",
+                            esc_on_fail=True)
             self.pclick("caption", "caption_box")
             self.b.type_text(caption, self.params)
             self.snap("caption_typed")
+            self.no_recover = True            # from here on nothing pauses: a problem at/after the Post decision stops or skips
             # ---- guard 1: destination shown on the preview must be the planned group
             shown = self.read(T_DEST)
             if not self.names_match(shown.get("text"), g):

@@ -25,6 +25,7 @@ from .planner import plan_day, interleave_sessions
 from .schedule import make_windows
 from .variation import next_run
 from . import secrets_store
+from . import interact
 from . import updater
 from .calibration import Calibration, run_calibrate
 
@@ -147,7 +148,8 @@ def run(live=False):
     day = datetime.now().strftime("%Y-%m-%d")
     day_index = db.live_days() if live else 0          # the ramp follows real posting days, not the calendar
     profile = "per-window"            # a fresh behaviour profile is drawn at the start of every window
-    d = Driver(db, s, be, vis, mon, rng=rng, captions=cfg.get("captions", {}), post_urls=cfg.get("post_urls", {}), page_names=cfg.get("page_names", {}), calib=calib)
+    d = Driver(db, s, be, vis, mon, rng=rng, captions=cfg.get("captions", {}), post_urls=cfg.get("post_urls", {}), page_names=cfg.get("page_names", {}), calib=calib,
+               ask=interact.ask_with_timeout)
     d.params = None
     plan = plan_day(db, cfg["pages"], day, day_index, time.time(), rng, cycle_days=s.cycle_days, post_keys=cfg.get("post_urls", {}))
     sessions = interleave_sessions(plan, rng, s.session_size)

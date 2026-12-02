@@ -9,8 +9,9 @@ import time
 
 # key, optional, pixel-check, Arabic instruction (exact on-screen wording in quotes)
 POINTS = [
-    ("share", False, True,
-     "افتح بوست الصفحة في كروم. الزر: \"مشاركة\" (تحت البوست)."),
+    ("share", False, False,
+     "افتح بوست الصفحة في كروم (من فوق، من غير سكرول). الزر: \"مشاركة\" (تحت البوست) في مكانه الطبيعي. "
+     "البرنامج هيلاقي الزر بالنظر وقت التشغيل، والمربع ده بس بيحدد المنطقة الآمنة اللي مسموح للزر يكون فيها."),
     ("menu_group", True, True,
      "اضغط \"مشاركة\" بنفسك. لو ظهرت قايمة فيها خيار مشاركة في جروب (مثلا \"مشاركة في مجموعة\") اعمل عليه. "
      "لو مفيش قايمة وفتحت مباشرة شاشة اختيار الجروبات اكتب s واضغط Enter للتخطي."),
@@ -28,6 +29,17 @@ POINTS = [
 NAMES = [p[0] for p in POINTS]
 SIG_N = 16
 MIN_W, MIN_H = 30, 16      # smaller than this is almost certainly "icon only", not the whole button
+
+
+def pick_in_box(box, rng):
+    """Random point (x, y) inside box=(x, y, w, h): biased to the centre, never further than 40% of the size from it."""
+    x, y, w, h = box
+    out = []
+    for lo, size in ((x, w), (y, h)):
+        c = lo + size / 2.0
+        d = max(-size * 0.40, min(size * 0.40, rng.gauss(0, size * 0.20)))
+        out.append(c + d)
+    return tuple(out)
 
 
 class Calibration:
@@ -78,13 +90,15 @@ class Calibration:
 
     def pick(self, name, rng):
         """Random offset (dx, dy) relative to the window, always inside the box, biased to the centre, never fixed."""
-        x, y, w, h = self.box(name)
-        out = []
-        for lo, size in ((x, w), (y, h)):
-            c = lo + size / 2.0
-            d = max(-size * 0.40, min(size * 0.40, rng.gauss(0, size * 0.20)))
-            out.append(c + d)
-        return tuple(out)
+        return pick_in_box(self.box(name), rng)
+
+    def share_region(self, k):
+        """Window-relative area (x0, y0, x1, y1) in which a vision-found Share button is accepted: the calibrated [share]
+        box (at least 60x24) enlarged k times around its centre."""
+        x, y, w, h = self.box("share")
+        cx, cy = x + w / 2.0, y + h / 2.0
+        bw, bh = max(w, 60) * k, max(h, 24) * k
+        return (cx - bw / 2.0, cy - bh / 2.0, cx + bw / 2.0, cy + bh / 2.0)
 
     def sig_diff(self, name, sig):
         ref = self.data["points"][name]["sig"]

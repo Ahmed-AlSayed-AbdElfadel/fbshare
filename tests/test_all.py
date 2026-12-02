@@ -312,7 +312,9 @@ class T16_ui_changed(unittest.TestCase):
         with self.assertRaises(StopRun) as c:
             e["d"].share_one("p1", "p1-d", "g0")
         self.assertIn("screen changed", c.exception.reason)
-        self.assertEqual(e["be"].moves, 0)
+        self.assertEqual(e["be"].moves, 1)                                      # only the vision-located Share click; the next calibrated box stops it
+        self.assertEqual(e["w"].steps, ["share"])
+        self.assertEqual(e["w"].post_clicks, 0)
         self.assertTrue(os.listdir(os.path.join(e["mon"].dir, "shots")))        # screenshot saved for review
         # low confidence on the final نشر check is a skip, nothing posted
         e2 = make_env(NAMES[:3])
@@ -1358,6 +1360,190 @@ class T39_calibration_sanity(unittest.TestCase):
         cal = self.run_cal([(180, 130), (100, 100)], ["نعم", "", ""] + self.REST[2:], msgs, replace_share=True)
         self.assertEqual(cal.box("share"), (100, 100, 80, 30))
         self.assertTrue(any("معكوس" in m for m in msgs))
+
+
+class T40_vision_share(unittest.TestCase):
+    def test_shifted_button_is_found_and_clicked_inside_its_box(self):
+        for shift in ((0, 0), (40, 12), (-50, -20), (60, 30)):
+            e = make_env(NAMES[:3])
+            bx, by, bw, bh = SIM_BOXES["share"]
+            e["w"].share_box = (bx + shift[0], by + shift[1], bw, bh)         # the real button is NOT where it was calibrated
+            self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted", shift)
+            self.assertEqual(e["w"].steps[0], "share")
+            self.assertEqual(e["w"].likes, 0)
+
+    def test_clicks_vary_inside_the_found_box(self):
+        spots = set()
+        for seed in range(12):
+            e = make_env(NAMES[:3], seed=seed)
+            e["d"].share_one("p1", "p1-d", "g0")
+            x, y = e["be"].clicks[0]
+            bx, by, bw, bh = e["w"].share_box
+            self.assertTrue(bx + 0.1 * bw <= x <= bx + 0.9 * bw and by + 0.1 * bh <= y <= by + 0.9 * bh)     # inside the found box, away from its edge
+            spots.add((round(x), round(y)))
+        self.assertGreater(len(spots), 6)
+
+    def test_every_doubtful_answer_means_no_click(self):
+        for mode in ("notfound", "lowconf", "nosize", "label", "far"):
+            e = make_env(NAMES[:3])
+            e["w"].share_vision = mode
+            self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed", mode)
+            self.assertEqual(e["be"].moves, 0, mode)
+            self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_neighbouring_like_button_is_never_clicked(self):
+        # vision "finds" the Like button (one button-width left of Share) and even claims the label Share: rejected by the centre-shift rule
+        e = make_env(NAMES[:3])
+        e["w"].like_box = (200, 100, 90, 30)
+        e["w"].share_vision = "like"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["w"].likes, 0)
+        self.assertEqual(e["be"].moves, 0)
+        # and the normal case with a Like neighbour still clicks Share, never Like
+        for seed in range(10):
+            e = make_env(NAMES[:3], seed=seed)
+            e["w"].like_box = (200, 100, 90, 30)
+            e["d"].share_one("p1", "p1-d", "g0")
+            self.assertEqual(e["w"].likes, 0)
+            self.assertEqual(e["w"].steps[0], "share")
+
+    def test_tiny_or_huge_found_box_is_rejected(self):
+        e = make_env(NAMES[:3])
+        e["w"].share_box = (340, 110, 6, 6)                   # an icon-sized speck
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_dry_run_exercises_the_vision_share_click(self):
+        e = make_env(NAMES[:3], dry_run=True)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "dry_run")
+        self.assertEqual(e["w"].steps[0], "share")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+
+class T41_interactive_recovery(unittest.TestCase):
+    def script(self, answers, e_holder, on_ask=None):
+        log = []
+        it = iter(answers)
+        def ask(prompt, timeout):
+            log.append(timeout)
+            if on_ask:
+                on_ask(len(log))
+            return next(it)
+        return ask, log
+
+    def env(self, answers, on_ask=None, **kw):
+        holder = {}
+        ask, log = self.script(answers, holder, on_ask)
+        e = make_env(NAMES[:3], ask=ask, **kw)
+        e["asks"] = log
+        e["lines"] = []
+        e["d"].out = e["lines"].append
+        return e
+
+    def test_share_not_found_pauses_then_retries_on_enter(self):
+        e = self.env([""])
+        e["w"].share_vision = ["notfound"]                                  # first look fails, second succeeds
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(len(e["asks"]), 1)
+        text = "\n".join(e["lines"])
+        self.assertIn("F5", text)
+        self.assertIn("Enter", text)
+        self.assertEqual(e["w"].steps.count("share"), 1)                      # exactly one share click, only after the retry
+
+    def test_s_skips_group_q_stops_cleanly_timeout_stops(self):
+        e = self.env(["s"]); e["w"].share_vision = "notfound"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["be"].moves, 0)
+        e = self.env(["q"]); e["w"].share_vision = "notfound"
+        with self.assertRaises(StopRun) as c:
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertIn("(q)", c.exception.reason)
+        e = self.env([None]); e["w"].share_vision = "notfound"
+        with self.assertRaises(StopRun) as c:
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertIn("nobody answered", c.exception.reason)
+        self.assertEqual(e["asks"], [e["s"].recovery_timeout_min * 60])
+
+    def test_endless_trouble_ends_in_skip_not_a_loop(self):
+        e = self.env(["", "", "", "", "", ""]); e["w"].share_vision = "notfound"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(len(e["asks"]), e["s"].max_recoveries_per_step)
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_screen_change_pauses_and_resumes_after_user_fixes_it(self):
+        e = self.env([""], on_ask=lambda n: setattr(e["w"], "layout_shift", False))
+        e["w"].layout_shift = True                                          # e.g. a notification covers the dialog
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(len(e["asks"]), 1)
+        self.assertTrue(any("logs/shots" in l for l in e["lines"]))
+        self.assertTrue(os.listdir(os.path.join(e["mon"].dir, "shots")))
+
+    def test_chrome_not_foreground_pauses(self):
+        e = self.env([""], on_ask=lambda n: setattr(e["w"], "chrome_inactive", False))
+        e["w"].chrome_inactive = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(len(e["asks"]), 1)
+
+    def test_unexpected_screen_after_share_pauses_and_rereads(self):
+        e = self.env([""])
+        from fbshare import driver as D
+        orig = e["vis"].ask
+        seen = {"n": 0}
+        def ask(j, t):
+            if t == D.T_MENU_OR_PICKER and seen["n"] == 0:
+                seen["n"] += 1
+                return {"page_state": "normal", "found": False, "confidence": 0.9, "text": "none", "banner": True}
+            return orig(j, t)
+        e["vis"].ask = ask
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(len(e["asks"]), 1)
+
+    def test_post_path_never_pauses(self):
+        e = self.env(["", "", ""])
+        orig = e["be"].region_signature
+        e["be"].region_signature = lambda x, y, w, h: [220] * 16 if box_at(e["w"], x + 1, y + 1) == "post" else orig(x, y, w, h)
+        with self.assertRaises(StopRun) as c:
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertIn("screen changed", c.exception.reason)
+        self.assertEqual(e["asks"], [])                                      # no pause question at the Post step
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_identity_mismatch_and_login_still_hard(self):
+        e = self.env(["", ""], page_names={"p1": "My Page"}, identity="Someone Else")
+        e["d"].identity_page = "p1"                                           # believes it is the Page already, but the preview says otherwise
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertEqual(e["asks"], [])
+        e = self.env([""]); e["w"].page_state = "login"
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["asks"], [])
+        e = self.env([""]); e["w"].page_state = "checkpoint"
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["asks"], [])
+
+    def test_without_console_old_behaviour(self):
+        e = make_env(NAMES[:3]); e["w"].layout_shift = True
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+
+    def test_ask_with_timeout(self):
+        from fbshare.interact import ask_with_timeout
+        import builtins
+        orig = builtins.input
+        try:
+            builtins.input = lambda p="": "hello"
+            self.assertEqual(ask_with_timeout("> ", 2), "hello")
+            import time
+            builtins.input = lambda p="": time.sleep(2) or "late"
+            self.assertIsNone(ask_with_timeout("> ", 0.1))
+            def eof(p=""):
+                raise EOFError
+            builtins.input = eof
+            self.assertEqual(ask_with_timeout("> ", 2), "q")
+        finally:
+            builtins.input = orig
 
 
 if __name__ == "__main__":

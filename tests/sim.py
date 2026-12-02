@@ -75,11 +75,21 @@ class World:
         self.next_enabled = True
         self.truncate_len = None      # names shown cut to N chars + "..." in the strip/preview
         self.steps = []               # every fixed-box click, in order
+        self.share_box = SIM_BOXES["share"]   # where the REAL Share button is (window-relative); move it to simulate a shifted page
+        self.like_box = None          # a neighbouring Like button (clicking it is the new risk)
+        self.share_vision = "ok"      # ok | notfound | lowconf | nosize | label | far | like | list of such, consumed one per call
+        self.share_label = "مشاركة"
+        self.likes = 0
 
 
 def box_at(w, x, y):
     ox, oy = x - w.rect[0], y - w.rect[1]
-    for n, (bx, by, bw, bh) in SIM_BOXES.items():
+    if w.like_box:
+        lx, ly, lw, lh = w.like_box
+        if lx <= ox <= lx + lw and ly <= oy <= ly + lh:
+            return "like"
+    boxes = dict(SIM_BOXES, share=w.share_box)
+    for n, (bx, by, bw, bh) in boxes.items():
         if bx <= ox <= bx + bw and by <= oy <= by + bh:
             return n
     return None
@@ -155,8 +165,12 @@ class SimBackend:
 
     def move_click(self, x, y, params):
         self.moves += 1
+        self.clicks = getattr(self, "clicks", []) + [(x, y)]
         w = self.w
         n = box_at(w, x, y)
+        if n == "like":
+            w.likes += 1
+            return
         if n is not None:
             w.steps.append(n)
             self.shot_rect = w.rect
@@ -248,6 +262,28 @@ class SimVision:
             base["text"] = self.shown() + " || " + (w.identity or "")
             base["found"] = w.screen == "preview"
             return base
+        if task == D.T_SHARE:
+            mode = w.share_vision.pop(0) if isinstance(w.share_vision, list) and w.share_vision else (w.share_vision if isinstance(w.share_vision, str) else "ok")
+            bx, by, bw, bh = w.share_box
+            if mode == "notfound":
+                return base
+            base["found"] = True
+            base["x"], base["y"] = int(bx + bw / 2 + w.rect[0]), int(by + bh / 2 + w.rect[1])
+            base["w"], base["h"] = bw, bh
+            base["text"] = w.share_label
+            if mode == "lowconf":
+                base["confidence"] = 0.5
+            elif mode == "nosize":
+                base.pop("w"); base.pop("h")
+            elif mode == "label":
+                base["text"] = "أعجبني"
+            elif mode == "far":
+                base["x"] = int(base["x"] + 400)
+            elif mode == "like":
+                lx, ly, lw, lh = w.like_box
+                base["x"], base["y"] = int(lx + lw / 2 + w.rect[0]), int(ly + lh / 2 + w.rect[1])
+                base["w"], base["h"] = lw, lh
+            return base
         if "account menu button" in task:
             return found("avatar")
         if task.startswith("Read the name of the profile or page that is currently active"):
@@ -272,7 +308,7 @@ class SimVision:
 
 
 def make_env(names, pages=("p1",), settings=None, seed=1, dry_run=False, params=None, page_names=None, identity=None,
-             has_menu=False, has_next=True):
+             has_menu=False, has_next=True, ask=None):
     clock = Clock()
     s = settings or Settings()
     s.dry_run = dry_run
@@ -293,7 +329,7 @@ def make_env(names, pages=("p1",), settings=None, seed=1, dry_run=False, params=
     d = Driver(db, s, be, vis, mon, rng=rng, clock=clock.now, sleep=clock.sleep,
                captions={pg: [f"caption {pg} {i}" for i in range(40)] for pg in pages},
                post_urls={pg: "https://example/post" for pg in pages}, page_names=page_names,
-               calib=sim_calibration(with_menu=has_menu, with_next=has_next))
+               calib=sim_calibration(with_menu=has_menu, with_next=has_next), ask=ask)
     w.identity = identity
     d.params = p
     return dict(db=db, w=w, be=be, vis=vis, mon=mon, d=d, clock=clock, s=s, rows=rows)
