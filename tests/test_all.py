@@ -2015,5 +2015,71 @@ class T40_dry_run_limit(unittest.TestCase):
         self.assertIn("d.dry_stop", src)
 
 
+class T41_vision_diag_and_setpost(unittest.TestCase):
+    def test_vision_failure_reports_status_without_key(self):
+        from fbshare.vision import GeminiVision, VisionUnavailable
+        e = make_env(NAMES[:3])
+        v = GeminiVision(e["db"], Settings(), lambda: ["SECRETKEY"], sleep=lambda x: None,
+                         http=lambda u, h, b: (403, '{"error":{"message":"API key SECRETKEY not valid"}}'))
+        with self.assertRaises(VisionUnavailable) as cm:
+            v.ask(b"x", "t")
+        msg = str(cm.exception)
+        self.assertIn("HTTP 403", msg)
+        self.assertIn("not valid", msg)
+        self.assertNotIn("SECRETKEY", msg)
+
+    def test_network_error_is_named(self):
+        from fbshare.vision import GeminiVision
+        v = GeminiVision(None, Settings(), lambda: ["K"])
+        def boom(u, h, b): raise OSError("x")
+        v.http = boom
+        self.assertEqual(v.probe("K", "m"), (0, "network error: OSError"))
+
+    def test_probe_never_returns_key(self):
+        from fbshare.vision import GeminiVision
+        v = GeminiVision(None, Settings(), lambda: ["K"], http=lambda u, h, b: (400, '{"error":{"message":"bad KEYKEY"}}'))
+        st, msg = v.probe("KEYKEY", "m")
+        self.assertEqual(st, 400)
+        self.assertNotIn("KEYKEY", msg)
+
+    def _cfg(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "config.json")
+        json.dump({"pages": ["mybag"], "post_urls": {"mybag": "https://www.facebook.com/x/posts/1"}, "captions": {"mybag": ["شنطتي"]}}, open(p, "w", encoding="utf-8"), ensure_ascii=False)
+        return p
+
+    def test_set_post_writes_and_backs_up(self):
+        from fbshare.main import set_post
+        p = self._cfg()
+        set_post("mybag", "https://www.facebook.com/x/posts/2", p)
+        c = json.load(open(p, encoding="utf-8"))
+        self.assertEqual(c["post_urls"]["mybag"], "https://www.facebook.com/x/posts/2")
+        self.assertEqual(c["captions"]["mybag"], ["شنطتي"])
+        self.assertEqual(json.load(open(p + ".bak", encoding="utf-8"))["post_urls"]["mybag"], "https://www.facebook.com/x/posts/1")
+        self.assertFalse(os.path.exists(p + ".tmp"))
+
+    def test_set_post_rejects_bad_input_and_changes_nothing(self):
+        from fbshare.main import set_post
+        p = self._cfg()
+        before = open(p, "rb").read()
+        for page, url in (("mybag", "https://evil.example/posts/1"), ("mybag", "https://www.facebook.com/<PAGE>/posts/<POST_ID>"),
+                          ("mybag", "http://www.facebook.com/x/posts/1"), ("mybag", ""), ("nope", "https://www.facebook.com/x/posts/2"),
+                          ("mybag", "https://www.facebook.com.evil.com/x"), ("mybag", "https://www.facebook.com/x y")):
+            with self.assertRaises(SystemExit):
+                set_post(page, url, p)
+        self.assertEqual(open(p, "rb").read(), before)
+        self.assertFalse(os.path.exists(p + ".bak"))
+
+    def test_set_post_bad_json_untouched(self):
+        from fbshare.main import set_post
+        import tempfile
+        p = os.path.join(tempfile.mkdtemp(), "config.json")
+        open(p, "w").write("{ broken")
+        with self.assertRaises(SystemExit):
+            set_post("mybag", "https://www.facebook.com/x/posts/2", p)
+        self.assertEqual(open(p).read(), "{ broken")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

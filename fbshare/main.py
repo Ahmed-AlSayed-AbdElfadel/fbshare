@@ -3,6 +3,8 @@
   python -m fbshare.main import groups.csv   # columns: group_id,page_id,name
   python -m fbshare.main lists          # export accepted_groups.csv, rejected_groups.csv, pending_groups.csv
   python -m fbshare.main add-key        # add a second key (separate project)
+  python -m fbshare.main set-post PAGE URL   # change the post link of a page in config.json (backup kept)
+  python -m fbshare.main vision-test    # checks the Gemini key and every model (prints status, never the key)
   python -m fbshare.main set-update-key PUBLIC_KEY_HEX    # once: the key that signed updates must match
   python -m fbshare.main mark-shared GROUP_ID POST_URL [YYYY-MM-DD]   # record a share you did by hand
   python -m fbshare.main resolve GROUP_ID posted|rejected   # settle a pending group after checking it by hand
@@ -36,6 +38,40 @@ def load_cfg(path="config.json"):
         return json.load(open(path, encoding="utf-8"))
     except FileNotFoundError:
         return {"pages": ["page1", "page2", "page3", "page4"], "post_urls": {}, "captions": {}}
+
+
+POST_URL_RE = re.compile(r"^https://(www\.|m\.|web\.|mbasic\.)?facebook\.com/\S+$", re.I)
+
+
+def set_post(page, url, path="config.json"):
+    """Change one page's post link in config.json: validated, written atomically, the old file kept as config.json.bak."""
+    import os
+    url = (url or "").strip()
+    if not POST_URL_RE.match(url) or PLACEHOLDER_RE.search(url) or "<" in url or ">" in url:
+        raise SystemExit("That is not a Facebook post link (it must start with https://www.facebook.com/ and have no <...> placeholder). Nothing changed.")
+    try:
+        raw = open(path, encoding="utf-8").read()
+        cfg = json.loads(raw)
+    except FileNotFoundError:
+        raise SystemExit("config.json not found in this folder. Nothing changed.")
+    except ValueError:
+        raise SystemExit("config.json is not valid JSON, so it was not touched. Nothing changed.")
+    pages = cfg.get("pages") or []
+    if page not in pages:
+        raise SystemExit("Unknown page %r. Pages in config.json: %s. Nothing changed." % (page, ", ".join(pages) or "none"))
+    old = (cfg.get("post_urls") or {}).get(page)
+    if old == url:
+        print("already set, nothing to do")
+        return
+    cfg.setdefault("post_urls", {})[page] = url
+    with open(path + ".bak", "w", encoding="utf-8", newline="") as f:
+        f.write(raw)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    os.replace(tmp, path)
+    print("post link for %s saved. Old file kept as config.json.bak. Old link: %s" % (page, old or "none"))
 
 
 def export_lists(db):
@@ -218,6 +254,22 @@ if __name__ == "__main__":
             sys.exit(0)
     if a[0] == "setup-key":
         secrets_store.prompt_and_save()
+    elif a[0] == "set-post":          # py -m fbshare.main set-post PAGE URL
+        if len(a) != 3:
+            raise SystemExit('usage: set-post PAGE URL   (put the URL in quotes)')
+        set_post(a[1], a[2])
+    elif a[0] == "vision-test":       # py -m fbshare.main vision-test   (text-only ping to every configured model; prints the status, never the key)
+        from .vision import GeminiVision
+        keys = secrets_store.load_keys()
+        if not keys:
+            raise SystemExit("No Gemini key saved. Run: py -m fbshare.main setup-key")
+        st = Settings()
+        v = GeminiVision(None, st, lambda: keys)
+        print("keys found:", len(keys))
+        for ki, k in enumerate(keys):
+            for m in st.models:
+                code, msg = v.probe(k, m["id"])
+                print(f"key {ki + 1} | {m['id']}: {'OK' if code == 200 else 'FAILED, HTTP %s: %s' % (code, msg)}")
     elif a[0] == "set-update-key":     # python -m fbshare.main set-update-key <64-hex PUBLIC key>   (once; the key never comes from an update)
         from . import signing
         key = (a[1] if len(a) > 1 else "").strip()

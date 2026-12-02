@@ -110,6 +110,7 @@ class GeminiVision:
         self.limiter = RateLimiter(settings.vision_rpm_internal, clock, sleep)
         self.failures = {}
         self.calls = 0
+        self.last_errors = []             # (model, HTTP status, short error text) of failed tries: shown when vision gives up; never the key or the image
 
     def qday(self):
         return quota_day(self.clock(), self.s.quota_tz)
@@ -155,6 +156,35 @@ class GeminiVision:
             f["until"] = self.clock() + 3600         # two failures: out for 60 min, then re-probe
         self.failures[name] = f
 
+    @staticmethod
+    def _short(txt, keys, n=160):
+        t = " ".join(str(txt or "").split())
+        for k in keys:
+            if k:
+                t = t.replace(k, "***")
+        m = re.search(r'"message"\s*:\s*"([^"]{1,%d})' % n, t)
+        return (m.group(1) if m else t[:n])
+
+    def error_summary(self, max_items=4):
+        seen, out = set(), []
+        for mid, st, msg in self.last_errors:
+            if (mid, st) in seen:
+                continue
+            seen.add((mid, st))
+            out.append(f"{mid}: HTTP {st}: {msg}")
+        return " | ".join(out[:max_items]) or "no details"
+
+    def probe(self, key, model_id):
+        """Text-only ping for the vision-test command. Returns (status, short text). No image, no clicking."""
+        body = json.dumps({"contents": [{"parts": [{"text": "Reply with the JSON {\"ok\": true}"}]}],
+                           "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}).encode()
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+        try:
+            status, txt = self.http(url, {"Content-Type": "application/json", "x-goog-api-key": key}, body)
+        except Exception as ex:
+            return 0, "network error: " + type(ex).__name__
+        return status, self._short(txt, [key]) if status != 200 else "OK"
+
     def ask(self, jpeg: bytes, task: str):
         day = self.qday()
         if getattr(self, "_fday", None) != day:      # failures reset when the quota day rolls over
@@ -166,6 +196,7 @@ class GeminiVision:
         if not pairs:
             raise VisionUnavailable("all models exhausted or failing")
         t0 = time.time()
+        self.last_errors = []
         for ki, m, name in pairs:
             for attempt in (1, 2):
                 if time.time() - t0 > 120:          # a share dialog must never sit open for minutes on a flaky model
@@ -179,8 +210,8 @@ class GeminiVision:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{m['id']}:generateContent"
                 try:
                     status, txt = self.http(url, {"Content-Type": "application/json", "x-goog-api-key": keys[ki]}, body)
-                except Exception:
-                    status, txt = 0, ""
+                except Exception as ex:
+                    status, txt = 0, "network error: " + type(ex).__name__
                 self.calls += 1
                 self.db.quota_inc(day, name)
                 if status == 200:
@@ -193,10 +224,11 @@ class GeminiVision:
                         return res
                     except Exception:
                         status = -1
+                self.last_errors.append((m["id"], status, self._short(txt, keys)))
                 if status == 429:
                     self._fail(name, hard=True)
                     break
                 self._fail(name)
                 if attempt == 1:
                     self.sleep(2 + attempt)          # one retry, never instant
-        raise VisionUnavailable("vision failed on every model")
+        raise VisionUnavailable("vision failed on every model: " + self.error_summary())
