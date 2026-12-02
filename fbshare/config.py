@@ -27,8 +27,13 @@ class Settings:
     # vision-located Share button (v3.1.0) and interactive recovery
     share_vision_min_confidence: float = 0.7
     share_region_scale: float = 3.0       # the found Share button must lie inside the calibrated [share] box enlarged this many times
+    share_borderline_confidence: float = 0.8   # a valid answer below this (or near a limit) gets a second look
+    share_second_look_px: float = 6.0          # the two looks must agree on the centre within this many pixels
+    overlay_wait_s: Tuple[float, float] = (10.0, 15.0)   # silent wait before pausing Ahmed (toasts dismiss themselves); (0, 0) / () disables
     share_max_shift_x: float = 0.8        # the found button's centre may differ from the calibrated centre by at most this x the calibrated width ...
     share_max_shift_y: float = 1.5        # ... and this x the calibrated height (a neighbouring Like/Comment button is about 1 width away)
+    autonomous_dismiss: bool = True           # may click the close control of a toast/popup by itself (whitelist of one action)
+    max_auto_dismiss_per_group: int = 3
     interactive_recovery: bool = True     # pause + tell Ahmed what to do, instead of stopping the run, for recoverable problems
     recovery_timeout_min: int = 30        # nobody answered the pause for this long: the run stops cleanly
     max_recoveries_per_step: int = 3

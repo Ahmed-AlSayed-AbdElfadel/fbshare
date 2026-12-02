@@ -80,6 +80,11 @@ class World:
         self.share_vision = "ok"      # ok | notfound | lowconf | nosize | label | far | like | list of such, consumed one per call
         self.share_label = "مشاركة"
         self.likes = 0
+        self.overlay = None           # dict(kind, label, close=(x,y,w,h) window-relative, bbox=(x1,y1,x2,y2) window-relative): covers the screen until its close box is clicked
+        self.overlay_respawn = 0      # how many times it comes straight back after being closed
+        self.dismiss_clicks = 0
+        self.shift_until = 0          # sim-clock time until which everything "looks different" (a self-dismissing toast)
+        self.overlay_calls = 0
 
 
 def box_at(w, x, y):
@@ -88,6 +93,10 @@ def box_at(w, x, y):
         lx, ly, lw, lh = w.like_box
         if lx <= ox <= lx + lw and ly <= oy <= ly + lh:
             return "like"
+    if w.overlay:
+        cx, cy, cw, ch = w.overlay["close"]
+        if cx <= ox <= cx + cw and cy <= oy <= cy + ch:
+            return "close"
     boxes = dict(SIM_BOXES, share=w.share_box)
     for n, (bx, by, bw, bh) in boxes.items():
         if bx <= ox <= bx + bw and by <= oy <= by + bh:
@@ -120,7 +129,7 @@ class SimBackend:
 
     def region_signature(self, x, y, w, h):
         n = box_at(self.w, x + 1, y + 1)
-        ok = n is not None and (SIM_EXPECT[n] == self.w.screen or n == "result1") and not self.w.layout_shift
+        ok = n is not None and (SIM_EXPECT[n] == self.w.screen or n == "result1") and not self.w.layout_shift and not (self.clock.now() < self.w.shift_until)
         if n == "next" and self.w.screen == "picked" and not self.w.next_enabled:
             ok = False                       # grey button looks different from the calibrated blue one
         return [100] * 16 if ok else [220] * 16
@@ -170,6 +179,14 @@ class SimBackend:
         n = box_at(w, x, y)
         if n == "like":
             w.likes += 1
+            return
+        if n == "close":
+            w.dismiss_clicks += 1
+            if w.overlay_respawn > 0:
+                w.overlay_respawn -= 1
+            else:
+                w.overlay = None
+                w.layout_shift = False
             return
         if n is not None:
             w.steps.append(n)
@@ -262,7 +279,22 @@ class SimVision:
             base["text"] = self.shown() + " || " + (w.identity or "")
             base["found"] = w.screen == "preview"
             return base
+        if task == D.T_OVERLAY:
+            w.overlay_calls += 1
+            if not w.overlay:
+                return base
+            o = w.overlay
+            cx, cy, cw, ch = o["close"]
+            base["found"] = True
+            base["x"], base["y"] = int(cx + cw / 2 + w.rect[0]), int(cy + ch / 2 + w.rect[1])
+            base["w"], base["h"] = cw, ch
+            x1, y1, x2, y2 = o["bbox"]
+            base["text"] = "%s || %s || %d,%d,%d,%d" % (o["kind"], o["label"], x1 + w.rect[0], y1 + w.rect[1], x2 + w.rect[0], y2 + w.rect[1])
+            return base
         if task == D.T_SHARE:
+            if w.overlay and not getattr(w, "share_ignore_overlay", False):
+                return base                                     # the overlay hides the button: not found
+
             mode = w.share_vision.pop(0) if isinstance(w.share_vision, list) and w.share_vision else (w.share_vision if isinstance(w.share_vision, str) else "ok")
             bx, by, bw, bh = w.share_box
             if mode == "notfound":
@@ -277,6 +309,11 @@ class SimVision:
                 base.pop("w"); base.pop("h")
             elif mode == "label":
                 base["text"] = "أعجبني"
+            elif mode == "border":
+                base["confidence"] = 0.75
+            elif mode == "border_shift20":
+                base["confidence"] = 0.75
+                base["x"] = int(base["x"] + 20)
             elif mode == "far":
                 base["x"] = int(base["x"] + 400)
             elif mode == "like":

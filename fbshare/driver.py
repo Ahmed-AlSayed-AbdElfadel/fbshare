@@ -35,6 +35,15 @@ T_SHARE = ("Find the SHARE button of the main post: the button labelled \"مشا
            "Do NOT return the like or comment button, a share counter, a share icon inside a video or on a different post. "
            "If there are several Share buttons, choose the one under the main post.")
 
+T_OVERLAY = ("Is something covering part of the screen: a Windows notification (toast), a pop-up dialog, a cookie/consent banner, a 'not now' prompt? "
+             "found=true ONLY if such an overlay is visible AND it has a close/dismiss control (an X, 'Close', 'Dismiss', 'Not now', 'No thanks', 'إغلاق', 'ليس الآن', 'لاحقا'). "
+             "Never choose Facebook's own share dialog (title \"مشاركة مع\", group search, group list, preview, blue \"نشر\"/\"التالي\" buttons) or any control inside the post. "
+             "x,y,w,h = the close control only (not the whole overlay). In text put exactly: KIND || LABEL || BOX  where KIND is toast, dialog, banner or other; "
+             "LABEL is the exact text of the control ('X' for an icon); BOX is x1,y1,x2,y2 of the WHOLE overlay on the same 0-1000 grid. "
+             "If nothing covers the screen, or you are unsure, found=false and text 'none'.")
+
+CLOSE_LABELS = {"x", "×", "✕", "✖", "close", "dismiss", "not now", "no thanks", "maybe later", "إغلاق", "اغلاق", "ليس الآن", "ليس الان", "لاحقا", "لا شكرا"}
+DISMISS_KINDS_IN_DIALOG = ("toast", "banner")          # inside the share dialog flow only these: a "dialog" there could be Facebook's own share dialog
 STEP_AR = {"share_button": "زر مشاركة", "menu_group": "خيار المشاركة في جروب", "search_box": "خانة البحث", "first_result": "أول نتيجة",
            "next_button": "زر التالي", "caption_box": "خانة الكلام", "post_button": "زر نشر"}
 
@@ -64,6 +73,7 @@ class Driver:
         self.calib = calib
         self.ask = ask                      # ask(prompt, timeout_s) -> text | None. None = no console: recoverable problems stop as before
         self.out = out
+        self.dismissals = 0                 # autonomous overlay dismissals in the current group
         self.no_recover = False             # True from the final guards on: nothing at/after the Post decision pauses, it stops
         self.snap_n = 0
         self.cur_group = ""
@@ -121,25 +131,130 @@ class Driver:
         self.out("\a=== البرنامج وقف مؤقتا (ماضغطش حاجة) ===")
         self.out(instruction)
         self.out("لما تخلص:  Enter = جرب الخطوة دي تاني   |   s = اتخطى الجروب ده   |   q = وقف البرنامج بأمان")
-        ans = self.ask("> ", self.s.recovery_timeout_min * 60)
-        if ans is None:
-            raise StopRun(f"nobody answered the pause for {self.s.recovery_timeout_min} minutes")
-        a = ans.strip().lower()
-        if a == "q":
-            raise StopRun("stopped by you (q)")
-        if a == "s":
-            raise SkipGroup("skipped", "skipped by you during recovery")
-        self.sleep(self.rng.uniform(1.5, 3.0))
+        for _ in range(10):
+            ans = self.ask("> ", self.s.recovery_timeout_min * 60)
+            if ans is None:
+                raise StopRun(f"nobody answered the pause for {self.s.recovery_timeout_min} minutes")
+            a = ans.strip().lower()
+            if a == "":
+                self.sleep(self.rng.uniform(1.5, 3.0))
+                return
+            if a in ("q", "وقف"):
+                raise StopRun("stopped by you (q)")
+            if a in ("s", "تخطي"):
+                raise SkipGroup("skipped", "skipped by you during recovery")
+            self.out("مش فاهم اللي كتبته. اكتب Enter (جرب تاني) أو s (اتخطى الجروب) أو q (وقف البرنامج).")
+        raise StopRun("no valid answer to the pause (10 tries)")
+
+    def auto_dismiss(self, step):
+        """AUTONOMOUS recovery, whitelist of ONE action: click the close/dismiss control of a toast, banner or pop-up.
+        Gemini proposes; the program checks every condition itself. Anything else returns False and the caller pauses Ahmed.
+        Never on the Post path (no_recover), never more than max_auto_dismiss_per_group per group."""
+        if self.no_recover or not self.s.autonomous_dismiss or self.dismissals >= self.s.max_auto_dismiss_per_group:
+            return False
+        try:
+            res, scale, off, rect, size = self.see(T_OVERLAY)
+        except SkipGroup:
+            return False
+        ok, why, box, kind, label = self.check_dismiss(res, scale, off, rect, size, step)
+        if not ok:
+            self.mon.log(event="auto_dismiss_refused", why=why, step=step, group=self.cur_group)
+            return False
+        if self.rect() != rect:
+            return False
+        try:
+            self.mon.decision_shot(self.b.screenshot()[0], "dismiss_before", failure=True)
+        except Exception:
+            pass
+        sx, sy = pick_in_box(box, self.rng)
+        self.dismissals += 1
+        self.mon.log(event="auto_dismiss", kind=kind, label=label, box=[round(v) for v in box], step=step, group=self.cur_group)
+        self.b.move_click(sx, sy, self.params)
+        self.sleep(self.rng.uniform(1.0, 2.0))
+        try:
+            self.mon.decision_shot(self.b.screenshot()[0], "dismiss_after", failure=True)
+        except Exception:
+            pass
+        return True
+
+    def check_dismiss(self, res, scale, off, rect, size, step):
+        """(ok, reason, screen_box, kind, label). Every condition must hold."""
+        if not res.get("found"):
+            return False, "no dismissible overlay", None, "", ""
+        if res.get("confidence", 0) < self.s.share_vision_min_confidence:
+            return False, "low confidence", None, "", ""
+        w, h = res.get("w"), res.get("h")
+        if not (isinstance(w, (int, float)) and isinstance(h, (int, float))):
+            return False, "no size", None, "", ""
+        parts = [x.strip() for x in (res.get("text") or "").split("||")]
+        if len(parts) < 3:
+            return False, "answer not in KIND || LABEL || BOX form", None, "", ""
+        kind, label = parts[0].lower(), parts[1].lower()
+        if kind not in ("toast", "banner", "dialog"):
+            return False, "not a toast/banner/dialog", None, kind, label
+        if label not in CLOSE_LABELS:
+            return False, "label is not a close/dismiss word", None, kind, label
+        inside_flow = step in ("search_box", "first_result", "next_button", "caption_box", "menu_group", "read")
+        if inside_flow and kind not in DISMISS_KINDS_IN_DIALOG:
+            return False, "a dialog inside the share flow could be Facebook's own", None, kind, label
+        try:
+            ov = [float(v) for v in parts[2].replace(" ", "").split(",")]
+            if len(ov) != 4:
+                raise ValueError
+        except ValueError:
+            return False, "overlay box unreadable", None, kind, label
+        cx, cy = map_norm(res["x"], res["y"], size, scale, off)
+        wpx, hpx = w / 1000.0 * size[0] / scale, h / 1000.0 * size[1] / scale
+        if wpx > 200 or hpx > 80:
+            return False, "control too big to be a close control", None, kind, label
+        bx0, by0, bx1, by1 = cx - wpx / 2.0, cy - hpx / 2.0, cx + wpx / 2.0, cy + hpx / 2.0
+        ox0, oy0 = map_norm(ov[0], ov[1], size, scale, off)
+        ox1, oy1 = map_norm(ov[2], ov[3], size, scale, off)
+        if not (ox0 <= bx0 and oy0 <= by0 and bx1 <= ox1 and by1 <= oy1):
+            return False, "control is not inside the overlay's own area", None, kind, label
+        if not (rect[0] <= bx0 and rect[1] <= by0 and bx1 <= rect[0] + rect[2] and by1 <= rect[1] + rect[3]):
+            return False, "control is outside the Chrome window", None, kind, label
+        if (ox1 - ox0) * (oy1 - oy0) > 0.6 * rect[2] * rect[3]:
+            return False, "overlay covers most of the window", None, kind, label
+        # never over a calibrated control (including Post) or the Share search area
+        rel = (bx0 - rect[0], by0 - rect[1], bx1 - rect[0], by1 - rect[1])
+        zones = [self.calib.share_region(self.s.share_region_scale)]
+        for name in self.calib.data["points"]:
+            x, y, bw, bh = self.calib.box(name)
+            zones.append((x, y, x + bw, y + bh))
+        for z in zones:
+            if rel[0] < z[2] and z[0] < rel[2] and rel[1] < z[3] and z[1] < rel[3]:
+                return False, "control overlaps a calibrated control / the Share area", None, kind, label
+        return True, "", (bx0, by0, bx1 - bx0, by1 - by0), kind, label
+
+    def overlay_wait(self, step):
+        """A Windows toast / short-lived overlay usually disappears by itself: wait 10-15 s before bothering Ahmed (never on the Post path)."""
+        if self.no_recover or not self.s.overlay_wait_s:
+            return False
+        self.mon.log(event="overlay_wait", step=step, group=self.cur_group)
+        self.sleep(self.rng.uniform(*self.s.overlay_wait_s))
+        return True
 
     def read_until(self, task, accept, fail_note, instruction, esc_on_fail=False):
         """Read a screen; if it is not the expected one, pause (when possible) and read again. Same SkipGroup as before when not."""
-        for i in range(self.s.max_recoveries_per_step + 1):
+        waited = False
+        i = 0
+        while True:
             res = self.read(task)
             if accept(res):
+                if waited:
+                    self.mon.log(event="overlay_cleared", step="read", group=self.cur_group)
                 return res
+            if not waited and self.overlay_wait("read"):
+                waited = True
+                continue
+            if self.auto_dismiss("read"):
+                continue
             if i >= self.s.max_recoveries_per_step or not self.can_recover():
                 break
+            i += 1
             self.recover("unexpected_screen", instruction, SkipGroup("failed", fail_note), "read")
+            waited = True                                  # after Ahmed's fix: no extra silent wait
         if esc_on_fail:
             self.esc(3)
         raise SkipGroup("failed", fail_note)
@@ -252,6 +367,7 @@ class Driver:
         window still, and the box still looks like it did at calibration. A difference PAUSES (Ahmed fixes the screen, Enter retries)
         for every box except Post. For Post, or without a console, it stops the whole run."""
         tries = 0
+        waited = False
         while True:
             self.need_calib()
             self.wait_unlocked()
@@ -266,6 +382,14 @@ class Driver:
                 except RuntimeError as e:                           # blank / failed capture: the guard cannot see, so never click
                     raise StopRun(f"screen capture problem before '{step}': {e}")
                 changed = self.calib.sig_diff(name, sig) > self.s.sig_tolerance
+            if changed and name != "post" and not waited and self.overlay_wait(step):
+                waited = True                       # a toast may be gone in a few seconds: look again before asking anyone
+                continue
+            if waited and not changed:
+                self.mon.log(event="overlay_cleared", step=step, group=self.cur_group)
+                waited = False
+            if changed and name != "post" and self.auto_dismiss(step):
+                continue
             if changed:
                 if name == "post" or tries >= self.s.max_recoveries_per_step or not self.can_recover():
                     self.screen_changed(name, step)
@@ -284,59 +408,93 @@ class Driver:
         self.sleep(self.rng.uniform(0.6, 1.6))
         self.snap(step)
 
+    @staticmethod
+    def share_label_ok(text):
+        """The label read on the button must BE Share (it may be followed by a count), not merely contain it."""
+        t = re.sub(r"^[^\w]+", "", (text or "").strip().lower())
+        return re.match(r"(مشاركة|share)(?!\w)", t) is not None
+
     def share_box(self, res, scale, off, rect, size):
-        """Validate a vision answer for the Share button. Returns (screen_box, None) or (None, reason)."""
+        """Validate a vision answer for the Share button. Returns (screen_box, None, borderline) or (None, reason, False).
+        borderline = valid but close to a limit: the caller then takes a second look."""
         k = self.s.share_region_scale
         if not res.get("found"):
-            return None, "not found"
-        if res.get("confidence", 0) < self.s.share_vision_min_confidence:
-            return None, "low confidence %.2f" % res.get("confidence", 0)
+            return None, "not found", False
+        conf = res.get("confidence", 0)
+        if conf < self.s.share_vision_min_confidence:
+            return None, "low confidence %.2f" % conf, False
         w, h = res.get("w"), res.get("h")
         if not (isinstance(w, (int, float)) and isinstance(h, (int, float))):
-            return None, "no button size"
-        label = (res.get("text") or "").strip().lower()
-        if "مشاركة" not in label and "share" not in label:
-            return None, "label read on the button is not Share (%s)" % label[:20]
+            return None, "no button size", False
+        if not self.share_label_ok(res.get("text")):
+            return None, "label read on the button is not Share (%s)" % (res.get("text") or "")[:20], False
         cx, cy = map_norm(res["x"], res["y"], size, scale, off)
         wpx, hpx = w / 1000.0 * size[0] / scale, h / 1000.0 * size[1] / scale
         rx0, ry0 = cx - wpx / 2.0 - rect[0], cy - hpx / 2.0 - rect[1]
         rx1, ry1 = rx0 + wpx, ry0 + hpx
         x0, y0, x1, y1 = self.calib.share_region(k)
         if not (x0 <= rx0 and y0 <= ry0 and rx1 <= x1 and ry1 <= y1):
-            return None, "outside the safe area"
-        cb = self.calib.box("share")
+            return None, "outside the safe area", False
+        cb = self.calib.box("share")                     # the ACTUAL calibrated size drives the limits (no floor): a neighbour is ~1 width away
         ccx, ccy = cb[0] + cb[2] / 2.0, cb[1] + cb[3] / 2.0
-        if (abs((rx0 + rx1) / 2.0 - ccx) > self.s.share_max_shift_x * max(cb[2], 60)
-                or abs((ry0 + ry1) / 2.0 - ccy) > self.s.share_max_shift_y * max(cb[3], 24)):
-            return None, "too far from the usual place"
-        if wpx < 0.3 * max(cb[2], 60) or hpx < 0.3 * max(cb[3], 24):
-            return None, "found box too small (%dx%d)" % (wpx, hpx)
-        return (cx - wpx / 2.0, cy - hpx / 2.0, wpx, hpx), None
+        lim_x, lim_y = self.s.share_max_shift_x * cb[2], self.s.share_max_shift_y * cb[3]
+        sx, sy = abs((rx0 + rx1) / 2.0 - ccx), abs((ry0 + ry1) / 2.0 - ccy)
+        if sx > lim_x or sy > lim_y:
+            return None, "too far from the usual place", False
+        if wpx < 0.3 * cb[2] or hpx < 0.3 * cb[3]:
+            return None, "found box too small (%dx%d)" % (wpx, hpx), False
+        border = (conf < self.s.share_borderline_confidence or sx > 0.75 * lim_x or sy > 0.75 * lim_y
+                  or wpx < 0.5 * cb[2] or hpx < 0.5 * cb[3])
+        return (cx - wpx / 2.0, cy - hpx / 2.0, wpx, hpx), None, border
 
     def click_share(self):
-        """The Share button is FOUND LIVE by vision each time (the post page is freshly loaded). Bounded by: label read must say Share,
-        confidence >= 0.7, size given, the whole box inside the enlarged calibrated area. Otherwise: pause for Ahmed, never a blind click."""
+        """The Share button is FOUND LIVE by vision each time (the post page is freshly loaded). Bounded by: label read must be Share,
+        confidence >= 0.7, size given, the whole box inside the enlarged calibrated area AND its centre near the calibrated centre.
+        A borderline answer needs a second look on a fresh screenshot that agrees within a few px.
+        Otherwise: wait 10-15 s once (toast?), then pause for Ahmed. Never a blind click."""
         tries = 0
+        waited = False
         while True:
             self.need_calib()
             self.wait_unlocked()
             res, scale, off, rect, size = self.see(T_SHARE)
-            box, why = self.share_box(res, scale, off, rect, size)
+            box, why, border = self.share_box(res, scale, off, rect, size)
+            if box is not None and border:
+                res2, scale2, off2, rect2, size2 = self.see(T_SHARE)
+                box2, why2, _ = self.share_box(res2, scale2, off2, rect2, size2)
+                if box2 is None or rect2 != rect or abs((box2[0] + box2[2] / 2) - (box[0] + box[2] / 2)) > self.s.share_second_look_px \
+                        or abs((box2[1] + box2[3] / 2) - (box[1] + box[3] / 2)) > self.s.share_second_look_px:
+                    box, why = None, "the two looks at the Share button disagree"
+                else:
+                    box = box2
             if box is not None and self.rect() != rect:
                 box, why = None, "window moved"
             if box is not None:
+                if waited:
+                    self.mon.log(event="overlay_cleared", step="share_button", group=self.cur_group)
                 sx, sy = pick_in_box(box, self.rng)
                 self.mon.log(event="share_located", box=[round(v) for v in box], conf=res.get("confidence"), group=self.cur_group)
                 self.b.move_click(sx, sy, self.params)
                 self.sleep(self.rng.uniform(0.6, 1.6))
                 self.snap("share_button")
                 return
+            if not waited and why != "window moved" and self.overlay_wait("share_button"):
+                waited = True
+                continue
+            if why != "window moved" and self.auto_dismiss("share_button"):
+                continue
             tries += 1
             if tries > self.s.max_recoveries_per_step:
                 raise SkipGroup("failed", "share button not found safely: " + why)
-            if why in ("outside the safe area", "too far from the usual place"):
+            if why == "window moved":
+                ins = ("نافذة كروم اتحركت أو اتغير حجمها وأنا بدور على زر \"مشاركة\"، فماضغطتش حاجة. سيب النافذة ثابتة ومالمسش الماوس "
+                       "ولا الكيبورد، ولما تثبت اضغط Enter.")
+            elif why in ("outside the safe area", "too far from the usual place"):
                 ins = ("لقيت شيء شبه زر \"مشاركة\" لكن بعيد عن مكانه المعتاد، وماضغطتش عليه. ده غالبا معناه إن الصفحة مش من فوق أو شكل الصفحة اتغير. "
                        "اعمل رفرش للصفحة (F5) وسيب البوست ظاهر من فوق من غير سكرول.")
+            elif why.startswith("the two looks"):
+                ins = ("مش متأكد من مكان زر \"مشاركة\" (النظرتين اختلفوا)، وماضغطتش حاجة. اعمل رفرش للصفحة (F5) وسيب البوست ظاهر من فوق، "
+                       "ومفيش حاجة تتحرك على الشاشة (فيديو شغال أو إعلان).")
             else:
                 ins = ("مش قادر ألاقي زر \"مشاركة\" بوضوح (%s) وماضغطتش حاجة. تأكد إن البوست ظاهر من فوق وزر \"مشاركة\" تحت البوست ظاهر، "
                        "ومفيش فيديو شغال أو إعلان أو إشعار فوقه. لو محتاج اعمل رفرش للصفحة (F5) أو سكرول لحد ما الزر يظهر." % why)
@@ -378,6 +536,7 @@ class Driver:
         now = self.clock()
         base = dict(page=page, post=post_id, group=gid, key=self.post_urls.get(page, ""))
         self.cur_group = gid
+        self.dismissals = 0
         self.no_recover = False
         self.snap_n = 0
         # ---- pre-checks (the DB re-checks every rule right before the share, T8/T17)

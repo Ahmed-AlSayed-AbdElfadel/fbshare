@@ -1442,7 +1442,7 @@ class T41_interactive_recovery(unittest.TestCase):
 
     def test_share_not_found_pauses_then_retries_on_enter(self):
         e = self.env([""])
-        e["w"].share_vision = ["notfound"]                                  # first look fails, second succeeds
+        e["w"].share_vision = ["notfound", "notfound"]                      # first look and the look after the silent wait fail, then it works
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
         self.assertEqual(len(e["asks"]), 1)
         text = "\n".join(e["lines"])
@@ -1490,7 +1490,7 @@ class T41_interactive_recovery(unittest.TestCase):
         orig = e["vis"].ask
         seen = {"n": 0}
         def ask(j, t):
-            if t == D.T_MENU_OR_PICKER and seen["n"] == 0:
+            if t == D.T_MENU_OR_PICKER and seen["n"] < 2:           # the first read and the re-read after the silent wait
                 seen["n"] += 1
                 return {"page_state": "normal", "found": False, "confidence": 0.9, "text": "none", "banner": True}
             return orig(j, t)
@@ -1544,6 +1544,183 @@ class T41_interactive_recovery(unittest.TestCase):
             self.assertEqual(ask_with_timeout("> ", 2), "q")
         finally:
             builtins.input = orig
+
+
+def toast(kind="toast", label="X", close=(1000, 820, 24, 24), bbox=(800, 780, 1190, 890)):
+    return dict(kind=kind, label=label, close=close, bbox=bbox)
+
+
+class T42_rio_fixes(unittest.TestCase):
+    def test_small_share_box_neighbour_like_is_rejected(self):
+        e = make_env(NAMES[:3])
+        e["d"].calib.data["points"]["share"]["box"] = [330, 108, 30, 16]       # a small calibrated Share box
+        e["w"].share_box = (330, 108, 30, 16)
+        e["w"].like_box = (300, 108, 30, 16)                                   # Like is exactly one width to the left
+        e["w"].share_vision = "like"                                           # vision picks Like and claims the label Share
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["w"].likes, 0)
+        self.assertEqual(e["be"].moves, 0)
+        e = make_env(NAMES[:3])                                                # and the real button in a small box is still found
+        e["d"].calib.data["points"]["share"]["box"] = [330, 108, 30, 16]
+        e["w"].share_box = (332, 109, 30, 16)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+
+    def test_label_must_be_share_not_contain_it(self):
+        from fbshare.driver import Driver
+        for ok in ("مشاركة", "Share", "share", " مشاركة 12", "Share 3", "مشاركة\n"):
+            self.assertTrue(Driver.share_label_ok(ok), ok)
+        for bad in ("أعجبني مشاركة", "Like or share", "Shared", "مشاركات", "", None, "Reshare", "comment"):
+            self.assertFalse(Driver.share_label_ok(bad), bad)
+        e = make_env(NAMES[:3]); e["w"].share_label = "تعليق ومشاركة"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_pause_reprompts_on_unrecognised_input(self):
+        holder = {}
+        e = make_env(NAMES[:3], ask=lambda p, t: next(holder["it"]))
+        holder["it"] = iter(["maybe", "yes", "تخطي"])
+        e["lines"] = []; e["d"].out = e["lines"].append
+        e["w"].share_vision = "notfound"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(sum("مش فاهم" in l for l in e["lines"]), 2)
+        for word in ("Q", "وقف"):
+            e = make_env(NAMES[:3], ask=lambda p, t, word=word: word); e["d"].out = lambda *a: None
+            e["w"].share_vision = "notfound"
+            with self.assertRaises(StopRun):
+                e["d"].share_one("p1", "p1-d", "g0")
+        e = make_env(NAMES[:3], ask=lambda p, t: "S"); e["d"].out = lambda *a: None
+        e["w"].share_vision = "notfound"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+
+    def test_window_moved_message_is_arabic_and_names_the_cause(self):
+        lines = []
+        e = make_env(NAMES[:3], ask=lambda p, t: "")
+        e["d"].out = lines.append
+        e["w"].move_on_vision_call = 2                                         # the window moves while the model looks for Share
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        text = "\n".join(lines)
+        self.assertIn("اتحركت", text)
+        self.assertNotIn("window moved", text)
+        self.assertNotIn("F5", text)
+
+    def test_second_look_only_when_borderline(self):
+        from fbshare import driver as D
+        def count(mode):
+            e = make_env(NAMES[:3]); e["w"].share_vision = mode
+            n = {"c": 0}; orig = e["vis"].ask
+            def ask(j, t):
+                n["c"] += t == D.T_SHARE
+                return orig(j, t)
+            e["vis"].ask = ask
+            return e, n, e["d"].share_one("p1", "p1-d", "g0")
+        e, n, st = count("ok");  self.assertEqual((n["c"], st), (1, "posted"))                       # routine: ONE look
+        e, n, st = count(["border", "border"]); self.assertEqual((n["c"], st), (2, "posted"))        # borderline, looks agree
+        e, n, st = count(["border", "border_shift20"] * 3); self.assertEqual(st, "failed")               # borderline, looks disagree: no click
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_toast_that_goes_away_costs_no_pause(self):
+        holder = []
+        e = make_env(NAMES[:3], ask=lambda p, t: holder.append(1) or "")
+        e["w"].shift_until = e["clock"].now() + 8                              # self-dismissing toast covers the dialog for 8 s
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(holder, [])
+        self.assertEqual(e["w"].dismiss_clicks, 0)
+        e = make_env(NAMES[:3], ask=lambda p, t: holder.append(1) or (setattr(e["w"], "shift_until", 0) or ""))
+        e["w"].shift_until = e["clock"].now() + 10 ** 9                        # it never goes away and Gemini sees nothing to close
+        e["d"].out = lambda *a: None
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(holder, [1])                                          # exactly one pause
+
+
+class T43_autonomous_dismissal(unittest.TestCase):
+    def env(self, overlay, answers=None, **kw):
+        asks = []
+        it = iter(answers or [""])
+        def ask(p, t):
+            asks.append(1)
+            e["w"].overlay = None; e["w"].layout_shift = False; e["w"].overlay_respawn = 0
+            return next(it)
+        e = make_env(NAMES[:3], ask=ask, **kw)
+        e["d"].out = lambda *a: None
+        e["asks"] = asks
+        e["w"].overlay = overlay
+        e["w"].layout_shift = overlay is not None
+        return e
+
+    def test_toast_is_dismissed_autonomously_and_run_continues(self):
+        e = self.env(toast())
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["asks"], [])                                        # no pause
+        self.assertEqual(e["w"].dismiss_clicks, 1)
+        self.assertIsNone(e["w"].overlay)
+        self.assertEqual(e["w"].likes, 0)
+        self.assertTrue(os.listdir(os.path.join(e["mon"].dir, "shots")))        # before/after shots kept
+        events = open(os.path.join(e["mon"].dir, [f for f in os.listdir(e["mon"].dir) if f.endswith(".jsonl")][0])).read()
+        self.assertIn("auto_dismiss", events)
+
+    def test_toast_covering_the_share_button_is_dismissed_then_share_is_found(self):
+        e = self.env(toast())
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["asks"], [])
+        self.assertEqual(e["w"].steps[0], "share")
+
+    def test_ambiguous_or_unlisted_label_falls_back_to_exactly_one_pause(self):
+        for label in ("OK", "Allow", "Accept all", "Open", "Reply"):
+            e = self.env(toast(label=label))
+            self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted", label)
+            self.assertEqual(len(e["asks"]), 1, label)
+            self.assertEqual(e["w"].dismiss_clicks, 0, label)
+
+    def test_non_whitelisted_target_is_refused(self):
+        # "close" box sits on the post action bar (the Share area / a calibrated box): refused, pause instead
+        e = self.env(toast(close=(300, 100, 24, 24), bbox=(250, 80, 700, 160)))
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(len(e["asks"]), 1)
+        self.assertEqual(e["w"].dismiss_clicks, 0)
+        e = self.env(toast(close=(300, 700, 20, 20), bbox=(250, 650, 700, 760)))     # on top of the calibrated Post box
+        e["w"].share_ignore_overlay = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].dismiss_clicks, 0)
+        # control outside its overlay box, or outside the window, or giant
+        for t in (toast(close=(1000, 820, 24, 24), bbox=(100, 780, 500, 890)), toast(close=(1190, 820, 24, 24), bbox=(800, 780, 1250, 890)),
+                  toast(close=(900, 800, 400, 120), bbox=(800, 780, 1190, 890))):
+            e = self.env(t)
+            e["d"].share_one("p1", "p1-d", "g0")
+            self.assertEqual(e["w"].dismiss_clicks, 0)
+            self.assertEqual(len(e["asks"]), 1)
+
+    def test_dialog_kind_inside_the_share_flow_is_not_autonomous(self):
+        e = self.env(toast(kind="dialog"))
+        e["w"].share_ignore_overlay = True                                     # the overlay appears after Share, at the search step
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].dismiss_clicks, 0)
+        self.assertEqual(len(e["asks"]), 1)
+
+    def test_cap_three_per_group_then_pause(self):
+        e = self.env(toast())
+        e["w"].overlay_respawn = 10                                            # a toast that keeps coming back
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].dismiss_clicks, 3)
+        self.assertEqual(len(e["asks"]), 1)
+
+    def test_never_on_the_post_path(self):
+        e = self.env(None)
+        orig = e["be"].region_signature
+        e["be"].region_signature = lambda x, y, w, h: [220] * 16 if box_at(e["w"], x + 1, y + 1) == "post" else orig(x, y, w, h)
+        e["w"].overlay = toast(); e["w"].share_ignore_overlay = True
+        calls = e["w"].overlay_calls
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["w"].dismiss_clicks, 0)
+        self.assertEqual(e["asks"], [])
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_switch_off_means_pause(self):
+        e = self.env(toast())
+        e["s"].autonomous_dismiss = False
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["w"].dismiss_clicks, 0)
+        self.assertEqual(len(e["asks"]), 1)
 
 
 if __name__ == "__main__":
