@@ -14,5 +14,21 @@
  {
   "cmd": "{\"args\":{},\"exp\":1796312524,\"id\":4,\"kind\":\"status\",\"timeout\":60}",
   "sig": "6b1dc27f98600f93f0c3ad04ba37c01bc141dec220f4f8cb57aa8b06fb31a4f8b15546a1eb80ef7bdc2635c00a5fac18e0261d1a000851c51f0df67dd655880f"
+ },
+ {
+  "cmd": "{\"args\":{\"lines\":120},\"exp\":1796312647,\"id\":5,\"kind\":\"tail\",\"timeout\":40}",
+  "sig": "bbeff436499b9cdc5630fa30675928e820383059484fe522537b68cbf7f66837c4b801218a858479d14c8f7efba20d6df6933463c59da6c9e461f0d3da568b00"
+ },
+ {
+  "cmd": "{\"args\":{\"file\":\"bridge_fbshare.out\",\"lines\":80},\"exp\":1796312647,\"id\":6,\"kind\":\"tail\",\"timeout\":40}",
+  "sig": "038cc5ec7ebd0078c96e2acf27b6955c4178a271fd6dcef51eac469093c4b9ad8834f678cc5bef73dbf32baaada958c38127b843bd2a2fd063c83bc791d65208"
+ },
+ {
+  "cmd": "{\"args\":{},\"exp\":1796312647,\"id\":7,\"kind\":\"update\",\"timeout\":180}",
+  "sig": "15f952435a87c444c77db2cbc2b35e3f03930636e89ef8a0406cab4839ec2e8de73f4fdf1fcdbcfccf52c590d2d90fed2083d72f5613fd072bdf37f9661a1f0b"
+ },
+ {
+  "cmd": "{\"args\":{\"live\":false},\"exp\":1796312647,\"id\":8,\"kind\":\"start\",\"timeout\":120}",
+  "sig": "0a3bd262c1ed551553204bf4796bd8c9d4f4d471c1163c29ce05793008a12e1700f0886a8a3212fe1fb7878860cf17a56fae833299961071c5e6c6a193f9410c"
  }
 ]
