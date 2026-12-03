@@ -94,6 +94,14 @@ STEP_AR = {"share_button": "زر مشاركة", "menu_group": "خيار المش
            "next_button": "زر التالي", "caption_box": "خانة الكلام", "post_button": "زر نشر"}
 
 
+class RestartForUpdate(BaseException):
+    """A newer signed version was installed at a safe boundary: unwind (finally blocks run), then main starts the new code. BaseException so no
+    `except Exception` inside the driver can swallow it."""
+    def __init__(self, version, old=None):
+        super().__init__(version)
+        self.version, self.old = version, old
+
+
 class StopRun(Exception):
     """Whole run stops (login, block, checkpoint, vision down, lock for too long)."""
     def __init__(self, reason, cooldown_hours=0):
@@ -115,6 +123,7 @@ class Driver:
         self.clock = clock
         self.on_wait = None                      # callback(seconds, reason): set by main so long sleeps are explained in the log/transcript
         self._raw_sleep = sleep
+        self.update_hook = None                  # set by main: called ONLY at safe boundaries; may raise RestartForUpdate
         self.sleep = self._sleep_noting
         self.captions = captions or {}      # page -> list of phrasings
         self.post_urls = post_urls or {}    # page -> url of today's post to share
@@ -160,6 +169,21 @@ class Driver:
         except Exception:
             pass
         return self._raw_sleep(seconds)
+
+    def safe_point(self):
+        """Between steps nothing is half done (no dialog, no click in flight): the only places an update may restart the program."""
+        hook = self.update_hook
+        if hook is not None:
+            hook()
+
+    def idle_sleep(self, seconds):
+        """A long idle wait (break between sessions), cut into slices so an update can be picked up while idling."""
+        left = float(seconds)
+        while left > 0:
+            step = min(30.0, left)
+            self.sleep(step)
+            left -= step
+            self.safe_point()
 
     def wait_unlocked(self, max_wait=900):
         waited = 0
@@ -1128,6 +1152,7 @@ class Driver:
         for (page, post_id, gid) in session:
             if self.window_end and self.clock() >= self.window_end:
                 break                                        # the window is over: the rest stays unrecorded and eligible tomorrow
+            self.safe_point()                                # between two groups: nothing is in flight
             r = self.share_one(page, post_id, gid)
             out.append(r)
             if self.s.dry_run:
@@ -1211,11 +1236,13 @@ class Driver:
             self.run_session(sess)
             if self.dry_stop:
                 break
+            self.safe_point()
             if not left or self.clock() >= window_end_ts:
                 break
             self.browse_feed()
+            self.safe_point()
             brk = skewed_break(self.rng, *self.s.break_minutes, self.params["break_minutes_mode"]) * 60
             if self.clock() + brk >= window_end_ts:          # a break may never run past the window: the window ends here
                 break
-            self.sleep(brk)
+            self.idle_sleep(brk)
         return left

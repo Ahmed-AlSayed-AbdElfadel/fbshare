@@ -219,7 +219,8 @@ def make_logger(root):
     return log
 
 
-def reexec(root, args, call=subprocess.call):
+def reexec(root, args, call=subprocess.call, extra_env=None):
     """Start the NEW code as a fresh process and return its exit code (the old process just exits with it)."""
     env = dict(os.environ, FBSHARE_JUST_UPDATED="1")
+    env.update(extra_env or {})
     return call([sys.executable, "-m", "fbshare.main"] + list(args), cwd=root, env=env)

@@ -56,6 +56,12 @@ class Settings:
     monitor_daily_cap_bytes: int = 5_000_000
     calibration_path: str = "calibration.json"
     recording_fullscreen_fallback: bool = True   # no Chrome rectangle known yet (e.g. paused at the first check): record the whole desktop instead of nothing
+    update_check_minutes: float = 5.0       # v3.3.17: while running, look for a newer signed version this often (only checked at a safe boundary)
+    update_backoff_minutes: float = 30.0    # after a refused/failed check wait this long before asking again
+    restart_max: int = 3                    # restart-loop guard: at most this many self-restarts ...
+    restart_window_min: float = 30.0        # ... within this many minutes, then auto-restart stays off until a manual start
+    vision_http_timeout: float = 25.0       # one Gemini HTTP try (was 40)
+    vision_deadline_seconds: float = 90.0   # all tries for one look (was 120)
     wait_note_seconds: float = 8.0          # a wait (limiter, slow Gemini, sleep) at least this long is written to the log as event "wait" and to the transcript
     recording_enabled: bool = True          # v3.3.13: window GIF chunks + Gemini chat transcript in logs/recordings/<run-id>/
     recording_frame_interval: float = 0.5   # two frames per second ...

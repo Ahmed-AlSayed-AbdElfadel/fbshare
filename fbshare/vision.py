@@ -129,7 +129,8 @@ class GeminiVision:
     def qday(self):
         return quota_day(self.clock(), self.s.quota_tz)
 
-    def _urllib(self, url, headers, body, timeout=40):
+    def _urllib(self, url, headers, body, timeout=None):
+        timeout = timeout or getattr(self.s, "vision_http_timeout", 25.0)
         import urllib.request, urllib.error
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
@@ -240,8 +241,9 @@ class GeminiVision:
         self.last_errors = []
         for ki, m, name in pairs:
             for attempt in (1, 2):
-                if time.time() - t0 > 120:          # a share dialog must never sit open for minutes on a flaky model
-                    raise VisionUnavailable("vision deadline (120 s) exceeded")
+                limit = getattr(self.s, "vision_deadline_seconds", 90.0)
+                if time.time() - t0 > limit:          # a share dialog must never sit open for minutes on a flaky model
+                    raise VisionUnavailable("vision deadline (%d s) exceeded" % limit)
                 self.limiter.wait()
                 ptext = PROMPT + task + self._context()
                 body = json.dumps({
@@ -277,6 +279,8 @@ class GeminiVision:
                     self._fail(name, hard=True)
                     break
                 self._fail(name)
+                if status == 0:                      # timeout / network error: a second try on the same model wastes up to 25 s, move on
+                    break
                 if attempt == 1:
                     self.sleep(2 + attempt)          # one retry, never instant
         raise VisionUnavailable("vision failed on every model: " + self.error_summary())

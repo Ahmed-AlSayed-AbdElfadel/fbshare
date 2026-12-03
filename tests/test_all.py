@@ -95,9 +95,8 @@ class T06_network_drop(unittest.TestCase):
         v = GeminiVision(db, s, lambda: "AIzaFAKEKEYFAKEKEYFAKEKEYFAKE", http=http, clock=clock.now, sleep=clock.sleep)
         with self.assertRaises(VisionUnavailable):
             v.ask(b"x", "t")
-        # bounded retries with backoff (each model: 2 tries, then marked failing) - never a hot loop
-        self.assertLessEqual(calls["n"], 2 * len(s.models))
-        self.assertGreater(clock.now() - 1_780_000_000.0, 0)    # backoff slept
+        # 3.3.17: a network error / timeout is tried ONCE per model (a second try on the same model only costs another timeout), never a hot loop
+        self.assertEqual(calls["n"], len(s.models))
 
 
 class T07_crash_mid_group(unittest.TestCase):
@@ -3774,6 +3773,121 @@ class T59_wait_heartbeat_and_quality(unittest.TestCase):
         class BadMon:
             def log(self, **kw): raise OSError("disk")
         M.make_wait_hook(BadMon(), {"rec": Rec()})(9, "x")
+
+
+
+class T_selfrestart(unittest.TestCase):
+    class FakeDB:
+        def __init__(self): self.m = {}
+        def get_meta(self, k, d=None): return self.m.get(k, d)
+        def set_meta(self, k, v): self.m[k] = v
+
+    class Mon:
+        def __init__(self): self.events = []
+        def log(self, **kw): self.events.append(kw)
+
+    class Sender:
+        def __init__(self): self.texts = []
+        def send_text(self, t): self.texts.append(t)
+
+    class Rec:
+        def __init__(self, snd): self.sender = snd
+
+    def mk(self, results, t):
+        from fbshare import main as M
+        from fbshare.config import Settings
+        import tempfile
+        root = tempfile.mkdtemp(); open(os.path.join(root, "VERSION"), "w").write("3.3.16")
+        db, mon, snd, out = self.FakeDB(), self.Mon(), self.Sender(), []
+        seq = list(results)
+        def upd(root_, cu, log, lock_ok=None):
+            return seq.pop(0) if seq else "current"
+        h = M.make_update_hook({"update": {"repo": "x/y"}}, root, mon, db, {"rec": self.Rec(snd)}, Settings(), out=out.append, clock=lambda: t[0], update=upd)
+        return h, db, mon, snd, out
+
+    def test_restart_and_telegram_line(self):
+        from fbshare.driver import RestartForUpdate
+        t = [1000.0]
+        h, db, mon, snd, out = self.mk(["updated:3.3.17"], t)
+        with self.assertRaises(RestartForUpdate) as c:
+            h()
+        self.assertEqual(c.exception.version, "3.3.17")
+        self.assertEqual(len(snd.texts), 1); self.assertIn("3.3.17", snd.texts[0])
+        self.assertEqual(len(json.loads(db.m["restart_log"])), 1)
+
+    def test_not_checked_before_interval_and_current_is_noop(self):
+        t = [1000.0]
+        h, db, mon, snd, out = self.mk(["current", "updated:9.9.9"], t)
+        h()                                  # current: nothing happens
+        t[0] += 60; h()                      # too soon: not even asked
+        t[0] += 400                          # 5+ min later: asked again
+        from fbshare.driver import RestartForUpdate
+        with self.assertRaises(RestartForUpdate):
+            h()
+
+    def test_refused_backs_off_and_prints_once(self):
+        t = [1000.0]
+        h, db, mon, snd, out = self.mk(["refused", "refused", "refused"], t)
+        h(); t[0] += 400; h(); t[0] += 2000; h()
+        self.assertEqual(len(out), 1)
+
+    def test_loop_guard(self):
+        from fbshare.driver import RestartForUpdate
+        t = [1000.0]
+        h, db, mon, snd, out = self.mk(["updated:a"] * 5, t)
+        n = 0
+        for _ in range(5):
+            try:
+                h()
+            except RestartForUpdate:
+                n += 1
+            t[0] += 400
+        self.assertEqual(n, 3)               # restart_max per window, then it stays quiet and keeps running
+        self.assertEqual(len(out), 3 + 1)
+        self.assertTrue(any(e.get("event") == "update_loop_guard" for e in mon.events))
+
+    def test_not_swallowed_by_except_exception(self):
+        from fbshare.driver import RestartForUpdate
+        try:
+            try:
+                raise RestartForUpdate("1")
+            except Exception:
+                self.fail("swallowed")
+        except RestartForUpdate:
+            pass
+
+    def test_hook_only_at_safe_points(self):
+        e = make_env(["Cairo Bags"])
+        calls = []
+        e["d"].update_hook = lambda: calls.append(e["w"].post_clicks)
+        e["d"].safe_point()
+        self.assertEqual(len(calls), 1)
+
+    def test_idle_sleep_slices(self):
+        e = make_env(["Cairo Bags"])
+        n = []
+        e["d"].update_hook = lambda: n.append(1)
+        e["d"].idle_sleep(100)
+        self.assertEqual(len(n), 4)          # 30+30+30+10
+
+    def test_resume_windows(self):
+        from fbshare.main import resume_windows
+        mid = 0.0
+        r = json.dumps({"day": "D", "current_start": 100, "current_end": 5000, "kind": "k", "later": [[200, 30, "a"], [10, 5, "past"]]})
+        w = resume_windows(r, "D", 1000.0, mid)
+        self.assertEqual(len(w), 2)
+        self.assertAlmostEqual(w[0][0] * 60, 1000.0); self.assertAlmostEqual((w[0][0] + w[0][1]) * 60, 5000.0)
+        self.assertEqual(w[1][2], "a")
+        self.assertIsNone(resume_windows(r, "OTHER", 1000.0, mid))
+        self.assertIsNone(resume_windows("garbage", "D", 1000.0, mid))
+        self.assertIsNone(resume_windows(None, "D", 1000.0, mid))
+
+    def test_reexec_extra_env(self):
+        seen = {}
+        def call(cmd, env=None, **kw):
+            seen["env"] = env; return 0
+        updater.reexec(".", ["run", "--live"], call=call, extra_env={"FBSHARE_RESUME": "{}"})
+        self.assertEqual(seen["env"]["FBSHARE_RESUME"], "{}"); self.assertEqual(seen["env"]["FBSHARE_JUST_UPDATED"], "1")
 
 
 if __name__ == "__main__":

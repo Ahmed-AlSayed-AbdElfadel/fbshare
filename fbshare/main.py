@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 
 from .config import Settings
 from .db import DB
-from .driver import Driver, StopRun
+from .driver import Driver, StopRun, RestartForUpdate
 from .monitor import Monitor
 from .planner import plan_day, interleave_sessions
 from .schedule import make_windows
@@ -192,6 +192,76 @@ def save_chat_id(chat_id, path="config.json"):
     json.dump(cfg, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
+def make_update_hook(cfg, root, mon, db, holder, s, out=print, clock=time.time, update=None):
+    """Called by the driver ONLY at safe boundaries. Looks for a newer signed version every s.update_check_minutes; when one installs it raises
+    RestartForUpdate. Restart-loop guard: at most s.restart_max restarts per s.restart_window_min minutes (kept in the DB, so it survives the
+    restarts themselves); beyond that auto-restart is off and the update waits for a manual start. Never raises anything else."""
+    upd = update or updater.maybe_update
+    st = {"next": 0.0, "told_guard": False, "told_refused": False}
+
+    def hook():
+        try:
+            cu = cfg.get("update") if isinstance(cfg, dict) else None
+            now = clock()
+            if not cu or not cu.get("repo") or now < st["next"]:
+                return
+            st["next"] = now + s.update_check_minutes * 60
+            try:
+                log = json.loads(db.get_meta("restart_log") or "[]")
+            except ValueError:
+                log = []
+            log = [t for t in log if now - float(t) < s.restart_window_min * 60]
+            if len(log) >= s.restart_max:
+                if not st["told_guard"]:
+                    st["told_guard"] = True
+                    mon.log(event="update_loop_guard", restarts=len(log), window_min=s.restart_window_min)
+                    out("!!! وقفت التحديث التلقائي مؤقتا: %d إعادة تشغيل ف %d دقيقة. البرنامج كمل بالنسخة الحالية، والتحديث هيتطبق لما تشغله إنت." % (len(log), s.restart_window_min))
+                return
+            old = updater.local_version(root)
+            res = upd(root, cu, updater.make_logger(root), lock_ok=lambda: True)
+            if isinstance(res, str) and res.startswith("updated:"):
+                new = res.split(":", 1)[1]
+                log.append(now)
+                db.set_meta("restart_log", json.dumps(log))
+                mon.log(event="update_restart", old=old, new=new)
+                out("=== نسخة جديدة %s (كانت %s) اتنزلت. البرنامج هيعمل إعادة تشغيل دلوقتي لوحده ===" % (new, old))
+                rec = holder.get("rec")
+                if rec is not None and rec.sender is not None:
+                    rec.sender.send_text("fbshare: نسخة %s اتنزلت (كانت %s). بعمل إعادة تشغيل دلوقتي وهكمل لوحدي." % (new, old))
+                raise RestartForUpdate(new, old)
+            if res in ("refused", "failed"):
+                st["next"] = now + s.update_backoff_minutes * 60
+                mon.log(event="auto_update_" + res)
+                if res == "refused" and not st["told_refused"]:
+                    st["told_refused"] = True
+                    out("!!! لقيت نسخة جديدة بس التحديث اترفض لأسباب أمان. البرنامج كمل بالنسخة الحالية. التفاصيل ف logs/update.log")
+        except RestartForUpdate:
+            raise
+        except Exception:
+            st["next"] = clock() + s.update_backoff_minutes * 60
+    return hook
+
+
+def resume_windows(env_json, day, now, midnight):
+    """The windows a restarted run continues with (so a restart in the middle of the day does not lose the rest of the plan).
+    env_json = FBSHARE_RESUME. Returns [(start_min, dur_min, kind)] or None when there is nothing valid to resume."""
+    try:
+        r = json.loads(env_json or "")
+        if r.get("day") != day:
+            return None
+        wins = []
+        end = float(r.get("current_end") or 0)
+        start = max(now, float(r.get("current_start") or 0))          # restarted while still waiting for this window: it keeps its own start
+        if end - start >= 60:
+            wins.append(((start - midnight) / 60.0, (end - start) / 60.0, str(r.get("kind") or "window")))
+        for sm, dur, kind in r.get("later") or []:
+            if midnight + float(sm) * 60 > now:
+                wins.append((float(sm), float(dur), str(kind)))
+        return wins or None
+    except Exception:
+        return None
+
+
 def make_wait_hook(mon, holder):
     """vision/driver call this for a long wait: one event "wait" in the log, plus a line in the transcript when recording runs. Never raises."""
     def hook(seconds, reason):
@@ -296,6 +366,7 @@ def run(live=False):
     hook = make_wait_hook(mon, holder)
     vis.on_wait = hook
     d.on_wait = lambda sec, why: (holder["rec"].on_wait(sec, why) if holder["rec"] is not None else None)     # the driver logs its own "wait" event
+    d.update_hook = make_update_hook(cfg, os.getcwd(), mon, db, holder, s)
     rec = start_recording(s, cfg, d, be, vis)
     holder["rec"] = rec
     if rec is not None:
@@ -303,25 +374,37 @@ def run(live=False):
     plan = plan_day(db, cfg["pages"], day, day_index, time.time(), rng, cycle_days=s.cycle_days, post_keys=cfg.get("post_urls", {}))
     sessions = interleave_sessions(plan, rng, s.session_size)
     prev = json.loads(db.get_meta("prev_window_starts") or "[]")
-    wins = make_windows(rng, s.window_total_hours, s.day_start_hour, s.day_end_hour, prev)
-    db.set_meta("prev_window_starts", json.dumps([w[0] for w in wins]))
+    midnight = datetime.strptime(day, "%Y-%m-%d").timestamp()
+    resumed = None if s.dry_run else resume_windows(os.environ.get("FBSHARE_RESUME"), day, time.time(), midnight)
+    if resumed:
+        wins = resumed                                       # restarted by an update in the middle of the day: continue the same plan
+        print("رجعت بعد تحديث (من %s): بكمل باقي خطة النهارده." % os.environ.get("FBSHARE_RESTARTED_FROM", "?"))
+    else:
+        wins = make_windows(rng, s.window_total_hours, s.day_start_hour, s.day_end_hour, prev)
+        db.set_meta("prev_window_starts", json.dumps([w[0] for w in wins]))
     mon.log(event="day_plan", day=day, profile=profile, windows=[(round(w[0]), round(w[1]), w[2]) for w in wins],
             sessions=[len(x) for x in sessions], dry_run=s.dry_run)
-    midnight = datetime.strptime(day, "%Y-%m-%d").timestamp()
     d.hard_end = midnight + s.day_end_hour * 3600
     if s.dry_run:
         d.hard_end = time.time() + 4 * 3600          # a dry run is for now: no waiting for a window, no 22:30 cut-off
+    restart = None
+    cur_win = {"day": day, "current_end": 0, "current_start": 0, "kind": "window", "later": [list(w) for w in wins]}
     try:
-        for (start_min, dur, kind) in wins:
+        for wi, (start_min, dur, kind) in enumerate(wins):
+            cur_win = {"day": day, "current_start": midnight + start_min * 60, "current_end": midnight + start_min * 60 + dur * 60, "kind": kind,
+                       "later": [list(w) for w in wins[wi + 1:]]}
             t_start = midnight + start_min * 60
             if s.dry_run:
                 t_start = time.time()                  # dry run: start at once
             while time.time() < t_start:
                 time.sleep(min(60, t_start - time.time()))
+                d.safe_point()                             # waiting for a window is idle time: a good moment to pick up an update
             profile, d.params = next_run(db, rng, f"run-{int(time.time())}", day)     # a new behaviour profile per window
             sessions = d.run_window(sessions, t_start + dur * 60)
             if not sessions or d.dry_stop:
                 break
+    except RestartForUpdate as r_:
+        restart = {"version": r_.version, "resume": cur_win, "from": r_.old}
     except Exception as e:                    # anything outside share_one (FailSafe while scrolling, planning errors): stop cleanly
         if not isinstance(e, StopRun):
             mon.log(event="run_stopped", reason=f"unexpected {type(e).__name__}")
@@ -340,6 +423,12 @@ def run(live=False):
             rec.stop()
         mon.daily_summary(db, day)
         export_lists(db)
+    if restart:
+        try:
+            lock.close()                          # the new process must be able to take the lock
+        except Exception:
+            pass
+        return restart
 
 
 if __name__ == "__main__":
@@ -455,4 +544,6 @@ if __name__ == "__main__":
         from .human import PyAutoGuiBackend
         run_calibrate(PyAutoGuiBackend(random.Random()), Settings().calibration_path)
     elif a[0] == "run":
-        run(live="--live" in a)
+        res = run(live="--live" in a)
+        if isinstance(res, dict) and res.get("version"):      # an update was installed at a safe boundary: start the new code, same command line
+            sys.exit(updater.reexec(root, a, extra_env={"FBSHARE_RESUME": json.dumps(res["resume"]), "FBSHARE_RESTARTED_FROM": res.get("from") or "?"}))
