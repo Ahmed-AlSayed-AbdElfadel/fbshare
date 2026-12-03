@@ -1959,6 +1959,38 @@ class T46_live_monitor(unittest.TestCase):
         self.assertTrue(all("task" in ev and "answer" in ev for ev in vis))
 
 
+class T47_auto_monitor(unittest.TestCase):
+    def test_spawn_and_countdown(self):
+        from fbshare.main import _auto_monitor
+        calls, ticks, lines = [], [], []
+        proc = _auto_monitor({}, spawn=lambda cmd: calls.append(cmd) or object(),
+                             sleep=lambda s: ticks.append(s), out=lambda *a: lines.append(" ".join(str(x) for x in a)))
+        self.assertIsNotNone(proc)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("monitor", calls[0]) and self.assertIn("--spawned", calls[0])
+        self.assertEqual(ticks, [1] * 10)                               # exactly ten one-second ticks
+        countdown = [l for l in lines if "البدء بعد" in l]
+        self.assertEqual(len(countdown), 10)
+        self.assertIn("10", countdown[0]) and self.assertIn("1 ثانية", countdown[-1])
+        self.assertTrue(any("شاشة المراقبة" in l for l in lines))     # the drag instruction is there
+
+    def test_disabled_by_config(self):
+        from fbshare.main import _auto_monitor
+        calls, ticks = [], []
+        self.assertIsNone(_auto_monitor({"auto_monitor": False}, spawn=lambda cmd: calls.append(cmd),
+                                        sleep=lambda s: ticks.append(s), out=lambda *a: None))
+        self.assertEqual((calls, ticks), ([], []))                      # no window, no countdown
+
+    def test_spawn_failure_never_breaks_the_run(self):
+        from fbshare.main import _auto_monitor
+        lines = []
+        def boom(cmd):
+            raise OSError("no display")
+        self.assertIsNone(_auto_monitor({}, spawn=boom, sleep=lambda s: None,
+                                        out=lambda *a: lines.append(" ".join(str(x) for x in a))))
+        self.assertTrue(any("مافتحتش" in l for l in lines))             # a warning, then the run goes on without it
+
+
 class T44_signed_updates(unittest.TestCase):
     SEED = bytes(range(32))
     OTHER = bytes(range(1, 33))

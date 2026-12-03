@@ -2,8 +2,8 @@
  "alg": "ed25519",
  "files": {
   ".gitignore": "a42dbf3eca6e9c852dfdb5741749180dbf4f42f0f1871b718b0671c471281913",
-  "README.md": "c086883966df268e2c73ef760cd0dffd646f71262b4d1079486b19649257d0d7",
-  "VERSION": "5eee6c0c5c6901f5e523f0a434bca4106e1ff7136deb451f982b0bb1a7b13716",
+  "README.md": "69b351bb9ec3184030e7e2be1207d3e1e98c8c4f0601c2f11a9aba5ae961698d",
+  "VERSION": "ef2a79c2f7dc37800a73fd9930b307824ce20af920cbc7159323456418e77e6b",
   "config.example.json": "3d1b4f1dff1967b15e0d547b5f5b6f5bbd091ca9e2bc152dd34075f55a414ed2",
   "fbshare/__init__.py": "6521c5d46cfae087c963bd778655d599ea0ed98d8f1d2bc893e096e6f50ca65e",
   "fbshare/calibration.py": "ee87ac400125850c2aec822bbc14db0cd32a1996928775b2b8ec9af4c19b94f2",
@@ -14,7 +14,7 @@
   "fbshare/driver.py": "64f14e7a2cce52447e651b1d723130794684d2ae20eab35476e898958f253da8",
   "fbshare/human.py": "74cf0d68b2c69f43aea76817c5ff8de6ecc07b8455460917331fc70fb9c612db",
   "fbshare/interact.py": "26ca6abe2843381ba69e77b1254e9d6b46baed09956590df3bf1b5e4f04e5741",
-  "fbshare/main.py": "7189cc1f355138de92caa4e1bb1ca289fea8363c360192dd79bb922dab63378e",
+  "fbshare/main.py": "042b5a7b44781169b3529d4d79bbdef7de67c367de81317199cc5140f474ce3f",
   "fbshare/monitor.py": "df8a239c88fcbd4160a345708e9ebc037f315c63b7d0921ce7c10d48bb00fc90",
   "fbshare/monitor_view.py": "dc7170e0ebb8f33cd05b2c80213a709d06dcb1e1ddbbeab638403613b1fdf3fe",
   "fbshare/planner.py": "19fe7d86f0bbf1d7b959ef8e60cf1ca681e7b9e3e9ccd5c195cf66af2713f9b5",
@@ -26,8 +26,8 @@
   "fbshare/variation.py": "fb1b98373d8592430c4bc1d9df1bd2cf9f7d63e2fb8d4841773ce22abad2f7c3",
   "fbshare/vision.py": "7bfb902143032bbbdad94c6c59b4b7f624ee8ab6e0aa834f9103a9ad33e5b532",
   "tests/sim.py": "f019aff7df09f7ebec0ba7e12bcb3962db262ae39c5e2bc9797868bf9310cff4",
-  "tests/test_all.py": "0598f6b7be3825ae18cef0852825c41c720a7370e08fb3f8ed1f133270ee42ab"
+  "tests/test_all.py": "d13ede34019ba9008b7d9809d056cf53ca9daca1405cc9663bc473210bd4703b"
  },
- "sig": "cce587fae05dba50490317fb8183339883c63d4d6ac909be45fa47a4a6f68298bc90dacf7c365e5f68c3f2072488759468e2049bca0d1ba97ed70aa0f8010706",
- "version": "3.3.0"
+ "sig": "c6db04613f521bdcd29e6e910d9a34682699d8b5c09fae5953b1e967df4a0930e3bc555b7002c1120bd8c25ed1f76c2bf28581ae9bf8c574f96caf2062d5c000",
+ "version": "3.3.1"
 }

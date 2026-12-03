@@ -154,6 +154,29 @@ def pillow_shrink(width=480, quality=60):
     return f
 
 
+def _auto_monitor(cfg, spawn=None, sleep=time.sleep, out=print):
+    """v3.3.1: open the watch window ourselves at startup, then 10 seconds for Ahmed to park it on the second
+    screen and click the terminal back. The window never takes focus again after that (no focus calls in it).
+    Returns the spawned process (None when disabled or the window could not open - the run goes on either way)."""
+    if not cfg.get("auto_monitor", True):
+        return None
+    if spawn is None:
+        import subprocess
+        def spawn(cmd, **kw):
+            return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    start_new_session=True, **kw)
+    try:
+        proc = spawn([sys.executable, "-m", "fbshare.main", "monitor", "--spawned"])
+    except Exception as e:
+        out("شباك المتابعة مافتحتش (%s) - البرنامج هيكمل عادي من غيرها." % type(e).__name__)
+        return None
+    out("شباك المتابعة اتفتحت جنبك. حرّكها للشاشة التانية (اسحبها من شريط العنوان)، وبعدين اضغط كليك شمال على التيرمنال ده مرة واحدة.")
+    for i in range(10, 0, -1):
+        out("حرّك شاشة المراقبة للشاشة التانية... البدء بعد %d ثانية" % i)
+        sleep(1)
+    return proc
+
+
 def run(live=False):
     from .vision import GeminiVision
     from .human import PyAutoGuiBackend
@@ -186,6 +209,7 @@ def run(live=False):
     cooldown = db.get_meta("cooldown_until")
     if cooldown and time.time() < float(cooldown):
         print("In cooldown after a block until", datetime.fromtimestamp(float(cooldown))); return
+    _auto_monitor(cfg)
     day = datetime.now().strftime("%Y-%m-%d")
     day_index = db.live_days() if live else 0          # the ramp follows real posting days, not the calendar
     profile = "per-window"            # a fresh behaviour profile is drawn at the start of every window
