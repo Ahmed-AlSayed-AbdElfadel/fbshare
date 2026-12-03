@@ -1696,6 +1696,29 @@ class T43_autonomous_dismissal(unittest.TestCase):
         self.assertEqual(e["w"].dismiss_clicks, 0)
         self.assertEqual(len(e["asks"]), 1)
 
+    def test_shortcuts_dialog_turn_off_is_dismissed(self):
+        # Facebook's keyboard-shortcuts question: only the "إيقاف التشغيل" button may be clicked
+        e = self.env(toast(kind="shortcuts", label="إيقاف التشغيل", close=(900, 700, 120, 36), bbox=(700, 580, 1200, 800)))
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].dismiss_clicks, 1)
+        self.assertEqual(e["asks"], [])                                        # no pause
+        self.assertIsNone(e["w"].overlay)
+
+    def test_shortcuts_dialog_turn_off_is_dismissed_inside_the_share_flow(self):
+        e = self.env(toast(kind="shortcuts", label="إيقاف التشغيل", close=(900, 700, 120, 36), bbox=(700, 580, 1200, 800)))
+        e["w"].share_ignore_overlay = True                                     # the dialog appears after Share, at the search step
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].dismiss_clicks, 1)
+        self.assertEqual(e["asks"], [])
+
+    def test_shortcuts_dialog_keep_running_is_never_clicked(self):
+        # "استمرار التشغيل" (or any other button of that dialog) is not a dismiss word: refuse, pause instead
+        for label in ("استمرار التشغيل", "إغلاق", "x"):
+            e = self.env(toast(kind="shortcuts", label=label, close=(1080, 700, 120, 36), bbox=(700, 580, 1200, 800)))
+            self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted", label)
+            self.assertEqual(e["w"].dismiss_clicks, 0, label)
+            self.assertEqual(len(e["asks"]), 1, label)
+
     def test_cap_three_per_group_then_pause(self):
         e = self.env(toast())
         e["w"].overlay_respawn = 10                                            # a toast that keeps coming back
@@ -2326,3 +2349,4 @@ class T47_reels_mode(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

@@ -44,12 +44,15 @@ T_SHARE_REEL = ("This page shows a Facebook REEL (a video in a dark overlay). Ne
 T_OVERLAY = ("Is something covering part of the screen: a Windows notification (toast), a pop-up dialog, a cookie/consent banner, a 'not now' prompt? "
              "found=true ONLY if such an overlay is visible AND it has a close/dismiss control (an X, 'Close', 'Dismiss', 'Not now', 'No thanks', 'إغلاق', 'ليس الآن', 'لاحقا'). "
              "Never choose Facebook's own share dialog (title \"مشاركة مع\", group search, group list, preview, blue \"نشر\"/\"التالي\" buttons) or any control inside the post. "
-             "x,y,w,h = the close control only (not the whole overlay). In text put exactly: KIND || LABEL || BOX  where KIND is toast, dialog, banner or other; "
+             "Special case: Facebook's keyboard-shortcuts question (\"هل تريد استمرار تشغيل اختصارات لوحة المفاتيح؟\") has no close control - answer KIND 'shortcuts' and "
+             "x,y,w,h = the \"إيقاف التشغيل\" (turn off) button, never \"استمرار التشغيل\". "
+             "x,y,w,h = the close control only (not the whole overlay). In text put exactly: KIND || LABEL || BOX  where KIND is toast, dialog, banner, shortcuts or other; "
              "LABEL is the exact text of the control ('X' for an icon); BOX is x1,y1,x2,y2 of the WHOLE overlay on the same 0-1000 grid. "
              "If nothing covers the screen, or you are unsure, found=false and text 'none'.")
 
 CLOSE_LABELS = {"x", "×", "✕", "✖", "close", "dismiss", "not now", "no thanks", "maybe later", "إغلاق", "اغلاق", "ليس الآن", "ليس الان", "لاحقا", "لا شكرا"}
-DISMISS_KINDS_IN_DIALOG = ("toast", "banner")          # inside the share dialog flow only these: a "dialog" there could be Facebook's own share dialog
+SHORTCUT_OFF_LABELS = {"إيقاف التشغيل", "ايقاف التشغيل", "turn off"}
+DISMISS_KINDS_IN_DIALOG = ("toast", "banner", "shortcuts")   # inside the share dialog flow only these: a "dialog" there could be Facebook's own share dialog
 STEP_AR = {"share_button": "زر مشاركة", "menu_group": "خيار المشاركة في جروب", "search_box": "خانة البحث", "first_result": "أول نتيجة",
            "next_button": "زر التالي", "caption_box": "خانة الكلام", "post_button": "زر نشر"}
 
@@ -214,9 +217,12 @@ class Driver:
         if len(parts) < 3:
             return False, "answer not in KIND || LABEL || BOX form", None, "", ""
         kind, label = parts[0].lower(), parts[1].lower()
-        if kind not in ("toast", "banner", "dialog"):
-            return False, "not a toast/banner/dialog", None, kind, label
-        if label not in CLOSE_LABELS:
+        if kind not in ("toast", "banner", "dialog", "shortcuts"):
+            return False, "not a toast/banner/dialog/shortcuts", None, kind, label
+        if kind == "shortcuts":
+            if label not in SHORTCUT_OFF_LABELS:
+                return False, "shortcuts dialog but not the turn-off button", None, kind, label
+        elif label not in CLOSE_LABELS:
             return False, "label is not a close/dismiss word", None, kind, label
         inside_flow = step in ("search_box", "first_result", "next_button", "caption_box", "menu_group", "read")
         if inside_flow and kind not in DISMISS_KINDS_IN_DIALOG:
@@ -618,6 +624,7 @@ class Driver:
         sid = None
         try:
             self.need_calib()
+            self.rect()                                  # keys go only to a foreground Chrome
             self.b.navigate(self.post_urls.get(page, ""))
             self.sleep(self.rng.uniform(2.5, 5.0))
             if self.page_names.get(page) and self.identity_page != page:
@@ -628,6 +635,7 @@ class Driver:
                     if self.identity_fails >= 2:
                         raise StopRun("could not switch to the Page identity (twice)")
                     raise
+                self.rect()                              # the profile menu's Esc can leave focus on the page
                 self.b.navigate(self.post_urls.get(page, ""))
                 self.sleep(self.rng.uniform(2.5, 5.0))
             res = self.read("Is the post to share visible? Put 'deleted' in text if the page says the post is unavailable or deleted.")
@@ -827,3 +835,4 @@ class Driver:
                 break
             self.sleep(brk)
         return left
+

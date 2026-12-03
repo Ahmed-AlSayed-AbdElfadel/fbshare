@@ -161,6 +161,7 @@ class PyAutoGuiBackend:
         return bool(ok and buf.value.lower().endswith("chrome.exe"))
 
     OWN_TERMINALS = ("windowsterminal.exe", "conhost.exe", "openconsole.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "wt.exe")
+    use_paste = True        # navigate() pastes the URL; set False to type it character by character
 
     def _exe_name(self, hwnd):
         import ctypes
@@ -402,10 +403,44 @@ class PyAutoGuiBackend:
         except Exception:
             return True       # fail closed: if we cannot tell, treat the screen as locked and do nothing
 
+    def _set_clipboard(self, text):
+        """Put text on the Windows clipboard (CF_UNICODETEXT). Returns True on success."""
+        import ctypes
+        from ctypes import wintypes
+        u, k = ctypes.windll.user32, ctypes.windll.kernel32
+        CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x0002
+        data = (text + "\0").encode("utf-16-le")
+        if not u.OpenClipboard(None):
+            return False
+        try:
+            u.EmptyClipboard()
+            h = k.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            if not h:
+                return False
+            p = k.GlobalLock(h)
+            if not p:
+                k.GlobalFree(h)
+                return False
+            ctypes.memmove(p, data, len(data))
+            k.GlobalUnlock(h)
+            if not u.SetClipboardData(CF_UNICODETEXT, h):
+                k.GlobalFree(h)
+                return False
+            return True
+        finally:
+            u.CloseClipboard()
+
     def navigate(self, url):
+        """Open a URL in Chrome. Paste the URL instead of typing it: a paste that misses the address bar
+        is a no-op, while typed letters that miss it reach the page and can trigger Facebook's
+        keyboard-shortcuts dialog. Falls back to typing only when the clipboard is unavailable."""
+        import sys
         self.pg.hotkey("ctrl", "l")
         time.sleep(self.rng.uniform(0.3, 0.8))
-        self.type_text(url, {"type_delay_ms": 70, "typo_prob": 0.0})
+        if sys.platform == "win32" and self.use_paste and self._set_clipboard(url):
+            self.pg.hotkey("ctrl", "v")
+        else:
+            self.type_text(url, {"type_delay_ms": 70, "typo_prob": 0.0})
         time.sleep(self.rng.uniform(0.2, 0.6))
         self.pg.press("enter")
 
@@ -447,3 +482,4 @@ def map_norm(x, y, size, scale, offset):
     """Gemini answers on a 0-1000 grid (its native format). Grid -> crop pixels -> real screen coordinates."""
     w, h = size
     return map_point(x / 1000.0 * w, y / 1000.0 * h, scale, offset)
+
