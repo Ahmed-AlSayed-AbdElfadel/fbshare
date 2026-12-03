@@ -16,6 +16,7 @@
 """
 import csv
 import json
+import os
 import re
 import random
 import sys
@@ -177,6 +178,18 @@ def _auto_monitor(cfg, spawn=None, sleep=time.sleep, out=print):
         out("حرّك شاشة المراقبة للشاشة التانية... البدء بعد %d ثانية" % i)
         sleep(1)
     return proc
+
+
+def save_chat_id(chat_id, path="config.json"):
+    """Remember the Telegram group id that worked (config.json backup kept as config.json.bak-telegram)."""
+    import shutil
+    try:
+        cfg = json.load(open(path, encoding="utf-8"))
+    except FileNotFoundError:
+        cfg = {}
+    shutil.copyfile(path, path + ".bak-telegram") if os.path.exists(path) else None
+    cfg.setdefault("recording", {})["telegram_chat_id"] = str(chat_id)
+    json.dump(cfg, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
 def _task_name(task, names={}):
@@ -360,11 +373,19 @@ if __name__ == "__main__":
         secrets_store.save_key(t, path=secrets_store.TELEGRAM_FILE)
         print("Saved (encrypted for this Windows user).")
     elif a[0] == "telegram-test":
-        from .recorder import telegram_test
+        from .recorder import telegram_find
         tok = secrets_store.load_telegram_token()
         if not tok:
             raise SystemExit("مفيش توكن. شغّل الأول: py -m fbshare.main set-telegram-token")
-        print(telegram_test(tok, (load_cfg().get("recording") or {}).get("telegram_chat_id") or Settings().telegram_chat_id))
+        cur = (load_cfg().get("recording") or {}).get("telegram_chat_id") or Settings().telegram_chat_id
+        good, lines = telegram_find(tok, cur)
+        for ln in lines:
+            print(ln)
+        if good:
+            if good != cur:
+                save_chat_id(good)
+                print("اتحفظ رقم الجروب الصح ف config.json.")
+            print("ok")
     elif a[0] == "set-update-key":     # python -m fbshare.main set-update-key <64-hex PUBLIC key>   (once; the key never comes from an update)
         from . import signing
         key = (a[1] if len(a) > 1 else "").strip()

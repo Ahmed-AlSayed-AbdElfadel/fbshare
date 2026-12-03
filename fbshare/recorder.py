@@ -179,18 +179,68 @@ class TelegramSender:
         self.stop_flag = True
 
 
-def telegram_test(token, chat_id, post=None):
-    """One text message to the group. Returns 'ok' or a short reason (never the token)."""
+def _tg_call(token, method, params=None, timeout=20):
+    """Bot API call. Returns (ok, result_or_description). The description is Telegram's own words (e.g. 'Bad Request: chat not found'); never the URL/token."""
+    import urllib.request
+    import urllib.parse
+    import urllib.error
+    data = urllib.parse.urlencode(params or {}).encode()
+    req = urllib.request.Request("https://api.telegram.org/bot%s/%s" % (token, method), data=data, method="POST")
     try:
-        import urllib.request
-        import urllib.parse
-        data = urllib.parse.urlencode({"chat_id": chat_id, "text": "fbshare: اختبار الاتصال تمام"}).encode()
-        req = urllib.request.Request("https://api.telegram.org/bot%s/sendMessage" % token, data=data, method="POST")
-        with urllib.request.urlopen(req, timeout=20) as r:
-            r.read()
-        return "ok"
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = json.loads(r.read().decode("utf-8", "replace"))
+        return bool(body.get("ok")), body.get("result")
+    except urllib.error.HTTPError as e:
+        try:
+            body = json.loads(e.read().decode("utf-8", "replace"))
+            return False, "HTTP %s: %s" % (e.code, scrub(body.get("description", ""))[:150])
+        except Exception:
+            return False, "HTTP %s" % e.code
     except Exception as e:
-        return "failed: %s %s" % (type(e).__name__, getattr(e, "code", ""))
+        return False, "%s" % type(e).__name__
+
+
+def telegram_find(token, chat_id, call=_tg_call):
+    """telegram-test: returns (working_chat_id or None, [lines to print]).
+    1) tries the id as given, then the supergroup form (-100 prefix: the Bot API wants -1005515055082 where other tools show -5515055082);
+    2) asks the bot which groups it has seen (getUpdates) and tries the only one / lists them."""
+    out = []
+    ok, me = call(token, "getMe")
+    if not ok:
+        return None, ["التوكن مش مقبول من تليجرام (%s). اعمل set-telegram-token تاني بتوكن صح." % me]
+    out.append("البوت: @%s" % ((me or {}).get("username") or "?"))
+    cands = [str(chat_id)]
+    if re.match(r"^-\d+$", cands[0]) and not cands[0].startswith("-100"):
+        cands.append("-100" + cands[0][1:])
+    last = ""
+    for c in cands:
+        ok, res = call(token, "sendMessage", {"chat_id": c, "text": "fbshare: اختبار الاتصال تمام"})
+        if ok:
+            out.append("اتبعتت الرسالة. رقم الجروب اللي اشتغل: %s" % c)
+            return c, out
+        last = res
+        out.append("الرقم %s: فشل (%s)" % (c, res))
+    ok, ups = call(token, "getUpdates", {"timeout": 0, "limit": 100})
+    groups = {}
+    if ok and isinstance(ups, list):
+        for u in ups:
+            for key in ("message", "edited_message", "channel_post", "my_chat_member", "chat_member"):
+                ch = (u.get(key) or {}).get("chat") or {}
+                if ch.get("type") in ("group", "supergroup", "channel") and ch.get("id") is not None:
+                    groups[str(ch["id"])] = ch.get("title") or "?"
+    if len(groups) == 1:
+        c = next(iter(groups))
+        ok, res = call(token, "sendMessage", {"chat_id": c, "text": "fbshare: اختبار الاتصال تمام"})
+        if ok:
+            out.append("لقيت الجروب الوحيد اللي البوت شافه: %s (%s). اتبعتت الرسالة." % (c, groups[c]))
+            return c, out
+        out.append("الجروب %s (%s): فشل (%s)" % (c, groups[c], res))
+    elif groups:
+        out.append("البوت شاف أكتر من جروب: " + " | ".join("%s = %s" % (k, v) for k, v in groups.items()))
+    else:
+        out.append("البوت لسه ماشافش أي جروب. ضيف البوت للجروب (وخليه أدمن لو لزم) وابعت أي رسالة ف الجروب، وبعدين شغّل telegram-test تاني.")
+    out.append("آخر سبب من تليجرام: %s" % last)
+    return None, out
 
 
 class Recorder:

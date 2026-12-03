@@ -3516,5 +3516,72 @@ class T56_run_recording(unittest.TestCase):
 
 
 
+class T57_telegram_find(unittest.TestCase):
+    def fake(self, good_ids, groups=None, me=True, log=None):
+        def call(token, method, params=None, timeout=20):
+            if log is not None:
+                log.append((method, dict(params or {})))
+            if method == "getMe":
+                return (True, {"username": "TrendStore777_bot"}) if me else (False, "HTTP 401: Unauthorized")
+            if method == "sendMessage":
+                if str(params["chat_id"]) in good_ids:
+                    return True, {}
+                return False, "HTTP 400: Bad Request: chat not found"
+            if method == "getUpdates":
+                return True, [{"my_chat_member": {"chat": {"id": int(k), "type": "supergroup", "title": v}}} for k, v in (groups or {}).items()]
+            return False, "x"
+        return call
+
+    def test_minus_100_form_is_tried_and_reported(self):
+        from fbshare.recorder import telegram_find
+        calls = []
+        good, lines = telegram_find("T", "-5515055082", self.fake({"-1005515055082"}, log=calls))
+        self.assertEqual(good, "-1005515055082")
+        self.assertEqual([c[1]["chat_id"] for c in calls if c[0] == "sendMessage"], ["-5515055082", "-1005515055082"])
+        self.assertTrue(any("-1005515055082" in l for l in lines))
+        self.assertTrue(any("@TrendStore777_bot" in l for l in lines))
+
+    def test_given_id_that_works_is_not_changed(self):
+        from fbshare.recorder import telegram_find
+        good, lines = telegram_find("T", "-1005515055082", self.fake({"-1005515055082"}))
+        self.assertEqual(good, "-1005515055082")
+
+    def test_single_group_seen_by_the_bot_is_found(self):
+        from fbshare.recorder import telegram_find
+        good, lines = telegram_find("T", "-5515055082", self.fake({"-1009999"}, groups={"-1009999": "Test"}))
+        self.assertEqual(good, "-1009999")
+
+    def test_no_group_seen_says_what_to_do_and_gives_telegrams_reason(self):
+        from fbshare.recorder import telegram_find
+        good, lines = telegram_find("T", "-5515055082", self.fake(set()))
+        self.assertIsNone(good)
+        txt = "\n".join(lines)
+        self.assertIn("chat not found", txt)
+        self.assertIn("ضيف البوت", txt)
+
+    def test_several_groups_are_listed_not_guessed(self):
+        from fbshare.recorder import telegram_find
+        good, lines = telegram_find("T", "-5515055082", self.fake(set(), groups={"-1001": "A", "-1002": "B"}))
+        self.assertIsNone(good)
+        self.assertIn("-1001 = A", "\n".join(lines))
+
+    def test_bad_token_is_said_plainly(self):
+        from fbshare.recorder import telegram_find
+        good, lines = telegram_find("T", "-1", self.fake(set(), me=False))
+        self.assertIsNone(good)
+        self.assertIn("التوكن", lines[0])
+
+    def test_working_id_is_saved_with_a_backup(self):
+        import tempfile
+        from fbshare import main as M
+        d = tempfile.mkdtemp(); p = os.path.join(d, "config.json")
+        json.dump({"pages": ["a"], "recording": {"enabled": True}}, open(p, "w"))
+        M.save_chat_id("-1005515055082", p)
+        c = json.load(open(p))
+        self.assertEqual(c["recording"]["telegram_chat_id"], "-1005515055082")
+        self.assertTrue(c["recording"]["enabled"] and c["pages"] == ["a"])
+        self.assertTrue(os.path.exists(p + ".bak-telegram"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
