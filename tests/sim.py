@@ -50,6 +50,7 @@ class World:
         self.chosen = None
         self.page_state = "normal"
         self.post_deleted = False
+        self.post_open = True
         self.outcome = {}              # group name -> posted | pending | declined
         self.default_outcome = "posted"
         self.vision_picks_first = False
@@ -293,8 +294,9 @@ class SimVision:
             w.last_target = tgt
             base["found"] = True
             return base
-        if task.startswith("Is the post to share visible"):
+        if task == D.T_POST:
             base["text"] = "unavailable" if w.post_deleted else "ok"
+            base["found"] = bool(w.post_open and not w.post_deleted)
             return base
         if task == D.T_MENU_OR_PICKER:
             base["text"] = {"menu": "menu", "picker": "picker"}.get(w.screen, "none")

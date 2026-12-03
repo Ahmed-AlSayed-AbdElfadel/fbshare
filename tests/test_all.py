@@ -2592,5 +2592,57 @@ class T47_reels_mode(unittest.TestCase):
         self.assertIn("right-to-left", src)
 
 
+class T48_post_link_wrong_page(unittest.TestCase):
+    """The configured link opens a different page (stale reel, FB redirect): skip with a clear Arabic note,
+    never march into the Share-button pause. One patient re-look first; a model without the key keeps old behaviour."""
+    def env(self, **kw):
+        e = make_env(NAMES[:3], **kw)
+        e["lines"] = []
+        e["d"].out = e["lines"].append
+        return e
+
+    def test_wrong_page_skips_with_clear_note_and_never_hunts_share(self):
+        e = self.env()
+        e["w"].post_open = False                          # the link lands on the page profile, not the post
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["w"].steps.count("share"), 0)  # no Share click was ever attempted
+        self.assertEqual(e["be"].moves, 0)
+        self.assertTrue(any("set-post" in l for l in e["lines"]))   # Ahmed gets the fix-it line on the terminal
+        self.assertEqual(e["d"].db.get_meta("dead:p1-d"), None)     # a wrong page is NOT a deleted post
+
+    def test_slow_load_gets_one_patient_relook(self):
+        from fbshare import driver as D
+        e = self.env()
+        e["w"].post_open = False
+        orig, seen = e["vis"].ask, {"n": 0}
+        def ask(j, t):
+            if t == D.T_POST:
+                seen["n"] += 1
+                if seen["n"] >= 2:
+                    e["w"].post_open = True             # the page finished loading by the second look
+            return orig(j, t)
+        e["vis"].ask = ask
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(seen["n"], 2)
+
+    def test_deleted_text_still_dead_marks_and_short_circuits(self):
+        e = self.env()
+        e["w"].post_deleted = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["d"].db.get_meta("dead:p1-d"), "1")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g1"), "skipped")   # the dead mark short-circuits the next group
+
+    def test_navigate_is_logged_with_the_url(self):
+        import glob
+        e = self.env()
+        e["d"].share_one("p1", "p1-d", "g0")
+        evs = []
+        for f in glob.glob(os.path.join(e["mon"].dir, "log-*.jsonl")):
+            evs += [json.loads(l) for l in open(f, encoding="utf-8")]
+        navs = [ev for ev in evs if ev.get("event") == "navigate"]
+        self.assertTrue(navs)
+        self.assertTrue(all(ev.get("url") for ev in navs))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

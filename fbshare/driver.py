@@ -50,6 +50,10 @@ T_OVERLAY = ("Is something covering part of the screen: a Windows notification (
              "LABEL is the exact text of the control ('X' for an icon); BOX is x1,y1,x2,y2 of the WHOLE overlay on the same 0-1000 grid. "
              "If nothing covers the screen, or you are unsure, found=false and text 'none'.")
 
+T_POST = ("Is the post to share open on screen right now: the post or reel itself, open as a post (not a page profile, not a feed "
+          "or a list of posts, not a home page)? Answer found=true ONLY if the post/reel itself is open and visible; answer found=false "
+          "for a page profile, a feed, or any other page. Put 'deleted' in text if the page says the post is unavailable or deleted.")
+
 CLOSE_LABELS = {"x", "×", "✕", "✖", "close", "dismiss", "not now", "no thanks", "maybe later", "إغلاق", "اغلاق", "ليس الآن", "ليس الان", "لاحقا", "لا شكرا"}
 SHORTCUT_OFF_LABELS = {"إيقاف التشغيل", "ايقاف التشغيل", "turn off"}
 DISMISS_KINDS_IN_DIALOG = ("toast", "banner", "shortcuts")   # inside the share dialog flow only these: a "dialog" there could be Facebook's own share dialog
@@ -640,6 +644,7 @@ class Driver:
         try:
             self.need_calib()
             self.rect()                                  # keys go only to a foreground Chrome
+            self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
             self.b.navigate(self.post_urls.get(page, ""))
             self.sleep(self.rng.uniform(2.5, 5.0))
             if self.page_names.get(page) and self.identity_page != page:
@@ -651,12 +656,24 @@ class Driver:
                         raise StopRun(f"could not switch to the Page identity ({self.s.identity_max_fails} times)")
                     raise
                 self.rect()                              # the profile menu's Esc can leave focus on the page
+                self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
                 self.b.navigate(self.post_urls.get(page, ""))
                 self.sleep(self.rng.uniform(2.5, 5.0))
-            res = self.read("Is the post to share visible? Put 'deleted' in text if the page says the post is unavailable or deleted.")
-            if "deleted" in (res.get("text") or "").lower() or "unavailable" in (res.get("text") or "").lower():
-                self.db.set_meta(f"dead:{post_id}", "1")
-                raise SkipGroup("skipped", "source post deleted")
+            visible = False
+            for look in range(2):                     # a fresh page can still be loading: one patient re-look before giving up
+                res = self.read(T_POST)
+                txt = (res.get("text") or "").lower()
+                if "deleted" in txt or "unavailable" in txt:
+                    self.db.set_meta(f"dead:{post_id}", "1")
+                    raise SkipGroup("skipped", "source post deleted")
+                if res.get("found", True):           # a model that never answers the key keeps the old behaviour
+                    visible = True
+                    break
+                if look == 0:
+                    self.sleep(self.rng.uniform(4.0, 8.0))
+            if not visible:                           # the configured link opened a different page (stale/dead link, FB redirect): say so, never hunt for Share
+                self.out("اللينك المتسجل مش بيفتح البوست نفسه (فيسبوك فتح صفحة تانية). حدّث اللينك بالأمر: py -m fbshare.main set-post")
+                raise SkipGroup("skipped", "اللينك مش بيفتح البوست نفسه - حدثه بـ set-post")
             try:
                 caption, chash = make_caption(self.db, day, self.captions.get(page) or ["مشاركة"], self.rng)
             except RuntimeError:
@@ -846,7 +863,7 @@ class Driver:
         url = (self.post_urls.get(page, "") if page else "") or "https://www.facebook.com/"
         res = launch(url)
         self._flush_focus()
-        self.mon.log(event="bootstrap", result=res, group=self.cur_group)
+        self.mon.log(event="bootstrap", result=res, url=url, group=self.cur_group)
         if res != "launched":
             if res == "exists":                         # an already-open Chrome must be on the primary screen too
                 any_rect = getattr(self.b, "chrome_rect_any", None)

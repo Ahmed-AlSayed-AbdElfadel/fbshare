@@ -62,6 +62,8 @@ def status_ar(ev):
         return "مستنيك في وقفة - بص على التيرمنال"
     if e == "bootstrap":
         return "بيجهز ويفتح كروم..."
+    if e == "navigate":
+        return "فاتح لينك البوست..."
     if e == "chrome_not_active":
         exe = (ev.get("foreground") or "?").split("#")[0].lower()
         app = {"whatsapp.root.exe": "واتساب", "whatsapp.exe": "واتساب"}.get(exe, exe.replace(".exe", ""))
