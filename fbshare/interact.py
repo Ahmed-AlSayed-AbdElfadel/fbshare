@@ -4,14 +4,15 @@ import threading
 
 
 def ask_with_timeout(prompt, timeout_s):
-    """Returns the typed line, 'q' when there is no console (EOF), or None when nobody answered in time."""
+    """Returns the typed line, '' (= Enter, try again) when there is no console (EOF: a missing console is NEVER a stop command), or None when
+    nobody answered in time."""
     q = queue.Queue()
 
     def worker():
         try:
             q.put(input(prompt))
         except EOFError:
-            q.put("q")
+            q.put("")
     threading.Thread(target=worker, daemon=True).start()
     try:
         return q.get(timeout=timeout_s)

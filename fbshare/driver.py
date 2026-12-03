@@ -214,6 +214,18 @@ class Driver:
                     self.sleep(self.rng.uniform(3, 6))
             if rnd >= self.s.max_recoveries_per_step:
                 break
+            for _try in range(2):                        # v3.4.1: before asking anyone, try twice to bring Chrome forward / minimise OUR terminal
+                if hasattr(self.b, "allow_foreground_fix"):
+                    self.b.allow_foreground_fix = True
+                try:
+                    r = self.b.window_rect()
+                    self._flush_focus()
+                    self.mon.log(event="chrome_foreground_autofix", attempt=_try + 1)
+                    self.last_window_rect = r
+                    return r
+                except RuntimeError:
+                    self._flush_focus()
+                    self.sleep(self.rng.uniform(1.5, 3))
             desc = getattr(self.b, "describe_foreground", None)
             fg = desc() if desc else "unknown"
             self.mon.log(event="chrome_not_active", foreground=fg, group=self.cur_group)

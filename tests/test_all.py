@@ -1563,7 +1563,7 @@ class T41_interactive_recovery(unittest.TestCase):
             def eof(p=""):
                 raise EOFError
             builtins.input = eof
-            self.assertEqual(ask_with_timeout("> ", 2), "q")
+            self.assertEqual(ask_with_timeout("> ", 2), "")        # v3.4.1: no console is "Enter", never "q"
         finally:
             builtins.input = orig
 
@@ -4103,6 +4103,59 @@ class T_bridge(unittest.TestCase):
         rec.on_wait(12.0, "limiter")
         rec.heartbeat()
         self.assertEqual(len(sent), 1); self.assertIn("limiter", sent[0]); self.assertIn("2", sent[0])
+
+
+
+class T_341(unittest.TestCase):
+    def test_spawn_kwargs_windows_minimised_no_activate(self):
+        import subprocess
+        from fbshare import bridge as B
+        class SI:
+            def __init__(self): self.dwFlags = 0; self.wShowWindow = 1
+        old = getattr(subprocess, "STARTUPINFO", None)
+        subprocess.STARTUPINFO = SI
+        try:
+            kw = B.spawn_kwargs(True)
+        finally:
+            if old is None: del subprocess.STARTUPINFO
+            else: subprocess.STARTUPINFO = old
+        self.assertEqual(kw["startupinfo"].wShowWindow, 7); self.assertTrue(kw["startupinfo"].dwFlags & 1); self.assertEqual(kw["creationflags"], 0x10)
+        self.assertIn("start_new_session", B.spawn_kwargs(False))
+
+    def test_no_console_pause_is_retry_not_stop(self):
+        e = make_env(["Cairo Bags"])
+        answers = []
+        def ask(p, t):
+            answers.append(1); return "" if len(answers) < 3 else None
+        e["d"].ask = ask
+        e["d"].recover("chrome_not_active", "x", StopRun("fb"))
+        self.assertEqual(len(answers), 1)                    # "" = Enter: returns so the step is tried again
+
+    def test_rect_autofix_before_pause(self):
+        e = make_env(["Cairo Bags"])
+        d = e["d"]
+        n = {"c": 0}
+        orig = d.b.window_rect
+        flags = []
+        def wr():
+            n["c"] += 1
+            if n["c"] <= 4 and not getattr(d.b, "allow_foreground_fix", False):
+                raise RuntimeError("Chrome is not the foreground window")
+            flags.append(getattr(d.b, "allow_foreground_fix", None))
+            return orig()
+        d.b.window_rect = wr
+        d.b.allow_foreground_fix = False
+        asked = []
+        d.ask = lambda p, t: asked.append(1) or ""
+        r = d.rect()
+        self.assertTrue(r)
+        self.assertEqual(asked, [])                         # fixed automatically, nobody was asked
+
+    def test_bridge_spawn_env_name_used(self):
+        import inspect
+        from fbshare import bridge as B, human
+        self.assertIn("FBSHARE_BRIDGE_SPAWN", inspect.getsource(B.Bridge._spawn))
+        self.assertIn("FBSHARE_BRIDGE_SPAWN", inspect.getsource(human))
 
 
 if __name__ == "__main__":

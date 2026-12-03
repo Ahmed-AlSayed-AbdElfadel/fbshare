@@ -156,6 +156,16 @@ def list_run_pids():
     return out
 
 
+def spawn_kwargs(win):
+    """Windows: a new console that is MINIMISED and NOT activated (it must never take the focus from Chrome). Elsewhere: its own session."""
+    if not win:
+        return {"start_new_session": True}
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= 1                    # STARTF_USESHOWWINDOW
+    si.wShowWindow = 7                 # SW_SHOWMINNOACTIVE
+    return {"creationflags": 0x00000010, "startupinfo": si}      # CREATE_NEW_CONSOLE
+
+
 # ------------------------------------------------------------------ the bridge
 class Bridge:
     def __init__(self, root, cfg=None, settings=None, send_text=None, send_document=None, http_get=None, tg_call=None, run=None, pids=None,
@@ -387,15 +397,10 @@ class Bridge:
 
     def _spawn(self, live):
         argv = [sys.executable, "-m", "fbshare.main", "run"] + (["--live"] if live else [])
-        kw = {}
-        if sys.platform == "win32":
-            kw["creationflags"] = 0x00000010                   # CREATE_NEW_CONSOLE: Ahmed sees it like a normal run
-        else:
-            kw["start_new_session"] = True
         os.makedirs(os.path.join(self.root, "logs"), exist_ok=True)
         out = open(os.path.join(self.root, "logs", "bridge_fbshare.out"), "ab")
-        p = subprocess.Popen(argv, cwd=self.root, stdout=None if sys.platform == "win32" else out, stderr=subprocess.STDOUT if sys.platform != "win32" else None,
-                             stdin=subprocess.DEVNULL, **kw)
+        p = subprocess.Popen(argv, cwd=self.root, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                             env=dict(os.environ, FBSHARE_BRIDGE_SPAWN="1"), **spawn_kwargs(sys.platform == "win32"))
         return p.pid
 
     def do_start(self, a, tmo):

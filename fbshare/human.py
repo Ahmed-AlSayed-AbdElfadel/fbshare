@@ -1,6 +1,7 @@
 """Human-like input. Production backend uses pyautogui (Windows SendInput = real OS-level mouse/keyboard).
 No DOM or JavaScript clicks anywhere in this program."""
 import math
+import os
 import random
 import time
 
@@ -232,8 +233,17 @@ class PyAutoGuiBackend:
             anc = self._ancestor_pids()
         except Exception:
             anc = set()
+        if anc and self._pid_of(hwnd) in anc:
+            return True
+        if os.environ.get("FBSHARE_BRIDGE_SPAWN"):
+            # started by the bridge in its own new console: that console window can show up as a python/py window, never as another app
+            try:
+                if self._exe_name(hwnd) in ("python.exe", "pythonw.exe", "py.exe"):
+                    return True
+            except Exception:
+                pass
         if anc:
-            return self._pid_of(hwnd) in anc
+            return False
         return self._exe_name(hwnd) in self.OWN_TERMINALS
 
     def _chrome_hwnd_ok_name(self, hwnd):
