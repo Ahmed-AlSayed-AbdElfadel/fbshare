@@ -21,7 +21,7 @@ class Settings:
     day_end_hour: float = 22.5
     reject_retry_days: int = 7
     # vision
-    vision_rpm_internal: int = 9           # keep under the 15 RPM project limit
+    vision_rpm_internal: int = 12          # keep under the 15 RPM project limit (3.3.9 added identity-step reads; 9 made the run look frozen)
     vision_min_confidence: float = 0.6
     quota_switch_ratio: float = 0.8
     # vision-located Share button (v3.1.0) and interactive recovery

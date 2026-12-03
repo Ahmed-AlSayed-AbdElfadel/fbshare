@@ -2632,7 +2632,7 @@ class T48_post_link_wrong_page(unittest.TestCase):
         e["vis"].ask = ask
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
         self.assertEqual(seen["n"], 3)                    # bounded: three looks, no more
-        self.assertEqual(e["be"].navigations, 3)          # the first navigate plus two re-navigates
+        self.assertEqual(e["be"].navigations, 2)          # the first navigate plus ONE re-navigate (the first miss only waits)
         self.assertEqual(e["w"].steps.count("share"), 0)  # no Share click was ever attempted
         self.assertEqual(e["be"].moves, 0)
         self.assertTrue(any("set-post" in l for l in e["lines"]))   # Ahmed gets the fix-it line on the terminal
@@ -2652,7 +2652,7 @@ class T48_post_link_wrong_page(unittest.TestCase):
         e["vis"].ask = ask
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
         self.assertEqual(seen["n"], 2)
-        self.assertEqual(e["be"].navigations, 2)          # one re-navigate brought the post back
+        self.assertEqual(e["be"].navigations, 1)          # a patient second look found it: no re-navigate at all
 
     def test_deleted_text_still_dead_marks_and_short_circuits(self):
         e = self.env()
@@ -2969,6 +2969,37 @@ class T52_full_profile_list_flow(unittest.TestCase):
         self.assertIn("عرض كل الملفات الشخصية", D.T_SEE_ALL)
         self.assertIn("تم التبديل إلى", D.T_SWITCH_DONE)
         self.assertIn("تعليق باسم", D.T_OWNER)
+
+
+class T53_identity_guard_and_pacing(unittest.TestCase):
+    PN = {"p1": "My Bag Page"}
+
+    def test_toast_naming_another_page_stops_the_group(self):
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal")
+        e["w"].switched_name = "Khatwa"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertIsNone(e["d"].identity_page)
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_toast_naming_the_page_is_fine_and_unreadable_toast_is_no_verdict(self):
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal")
+        e["w"].switched_name = "My Bag Page"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        e2 = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal")
+        self.assertEqual(e2["d"].share_one("p1", "p1-d", "g0"), "posted")
+
+    def test_only_one_switch_confirmation_look(self):
+        from fbshare import driver as D
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal")
+        asked = []
+        orig = e["vis"].ask
+        e["vis"].ask = lambda j, t: (asked.append(t), orig(j, t))[1]
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(asked.count(D.T_SWITCH_DONE), 1)
+
+    def test_vision_rate_raised(self):
+        from fbshare.config import Settings
+        self.assertEqual(Settings().vision_rpm_internal, 12)
 
 
 if __name__ == "__main__":

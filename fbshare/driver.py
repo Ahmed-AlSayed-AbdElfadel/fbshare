@@ -745,17 +745,21 @@ class Driver:
         return (parts[0], rows) if rows else None
 
     def confirm_switch(self, want):
-        """SOFT signal (a log line): the 'تم التبديل إلى ...' toast or an active-name read. The hard proof is the owner check on the post page."""
-        for _ in range(2):
-            try:
-                res = self.read(T_SWITCH_DONE)
-            except SkipGroup:
-                return False
-            name = (res.get("text") or "").strip()
-            if res.get("found") and name and self.pick_page_row([name], want) is not None:
+        """ONE look at the 'تم التبديل إلى ...' toast / active name. Unreadable = no verdict (the owner check and the composer guards decide
+        later). A readable name that is a DIFFERENT profile/page is a hard stop: Esc and fail, never continue as the wrong identity."""
+        try:
+            res = self.read(T_SWITCH_DONE)
+        except SkipGroup:
+            return False
+        name = (res.get("text") or "").strip()
+        if res.get("found") and name and name.lower() != "none" and res.get("confidence", 0) >= self.s.vision_min_confidence:
+            if self.pick_page_row([name], want) is not None:
                 self.mon.log(event="switch_confirmed", name=name, group=self.cur_group)
                 return True
-            self.sleep(self.rng.uniform(1.5, 2.5))
+            self.mon.log(event="switch_wrong_identity", name=name, group=self.cur_group)
+            self.esc(2)
+            self.identity_page = None
+            raise SkipGroup("failed", "switched to a different identity than the Page (read: %s)" % name[:40])
         self.mon.log(event="switch_not_confirmed", group=self.cur_group)
         return False
 
@@ -804,9 +808,9 @@ class Driver:
         self.note("picked the Page row in the full profile list")
         self.click(f"the row for the profile or page named exactly: {row} (in the open profile list panel \"تحديد الملف الشخصي\" or the account menu). Click that row only, never another row")
         self.sleep(self.rng.uniform(4.0, 8.0))          # Facebook reloads as the other identity
-        self.confirm_switch(want)
         self.identity_page = page
         self.just_switched = True
+        self.confirm_switch(want)
 
     # ------------------------------------------------------------------ one group
     def share_one(self, page, post_id, gid):
@@ -876,7 +880,7 @@ class Driver:
             self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
             self.b.navigate(self.post_urls.get(page, ""))
             self.note("opened the post link")
-            self.sleep(self.rng.uniform(2.5, 5.0))
+            self.sleep(self.rng.uniform(4.0, 7.0))
             # The post itself must be ON SCREEN before anything else. Facebook can serve a different page: a stale link,
             # or its own redirect after an identity switch (a late hop can even cancel our navigation). Settle, re-navigate
             # and re-check a bounded number of times before declaring the link broken.
@@ -890,8 +894,10 @@ class Driver:
                 if res.get("found", True):           # a model that never answers the key keeps the old behaviour
                     visible = True
                     break
-                if attempt < 2:
-                    self.sleep(self.rng.uniform(5.0, 10.0))   # let Facebook finish its own hops, then navigate again
+                if attempt == 0:
+                    self.sleep(self.rng.uniform(6.0, 10.0))   # slow load: just wait and look again, a re-navigate would restart the load
+                elif attempt == 1:
+                    self.sleep(self.rng.uniform(5.0, 10.0))   # still the wrong page: let Facebook finish its own hops, then navigate again
                     self.rect()
                     self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
                     self.b.navigate(self.post_urls.get(page, ""))

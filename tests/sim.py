@@ -385,6 +385,12 @@ class SimVision:
             return base
         if "See all profiles" in task or "عرض كل الملفات الشخصية" in task and task.startswith("the button"):
             return found("seeall")
+        if task == D.T_SWITCH_DONE:
+            sn = getattr(w, "switched_name", None)
+            if sn:
+                base["found"] = True
+                base["text"] = sn
+            return base
         if task == D.T_OWNER:
             ow = getattr(w, "owner_name", None)
             if ow:
