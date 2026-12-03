@@ -63,8 +63,22 @@ T_RECOVER = ("The program expected a different screen and cannot find it. Descri
 
 HOME_URL = "https://www.facebook.com/"
 
-T_ACCOUNT_MENU = ("Is Facebook's ACCOUNT SWITCHER open: either a small dropdown panel under the round avatar in the header, OR a larger dialog titled "
-                  "\"ملفاتك الشخصية وصفحاتك\" (Your profiles and Pages), listing profiles or pages by name? "
+T_PROFILE_PANEL = ("Is the FULL profile list open: a panel or dialog titled \"تحديد الملف الشخصي\" or \"ملفاتك الشخصية وصفحاتك\" (Select profile) that lists ALL "
+                   "the profiles and pages by name (several rows, the active one has a blue check or is listed first)? A short dropdown that only shows two or three "
+                   "names plus a button \"عرض كل الملفات الشخصية\" is NOT the full list. found=true ONLY for the full list. "
+                   "In text put exactly: CURRENT || ROW1 | ROW2 | ROW3 ... where CURRENT is the active profile/page and the ROWS are ALL names listed "
+                   "(include the active one), exactly as written, without the notification counts. Otherwise found=false, text 'none'.")
+T_SEE_ALL = ("the button \"عرض كل الملفات الشخصية\" (See all profiles) at the bottom of the short account dropdown that is open under the header avatar. "
+             "Not a profile row, not the settings rows below it")
+T_SWITCH_DONE = ("Did the profile switch just happen? found=true if a confirmation toast like \"تم التبديل إلى ...\" (Switched to ...) is visible, or the screen clearly "
+                 "shows which profile/page is now active. Put in text ONLY the name of the profile/page switched to (as written in the toast or shown as active), "
+                 "otherwise found=false and text 'none'.")
+T_OWNER = ("Look at the comment box or the owner sidebar of the open post/reel: it says the comment is written AS a profile or page (for example the placeholder "
+           "\"تعليق باسم <name>\" or \"Comment as <name>\"), or the page name is shown as the owner. found=true ONLY if you can read that name. "
+           "Put only the name in text. Otherwise found=false and text 'none'.")
+
+T_ACCOUNT_MENU = ("Is Facebook's ACCOUNT SWITCHER open: either a small dropdown panel under the round avatar in the header, OR a larger panel/dialog titled "
+                  "\"تحديد الملف الشخصي\" or \"ملفاتك الشخصية وصفحاتك\" (Your profiles and Pages), listing profiles or pages by name? "
                   "found=true ONLY if such a panel or dialog with named profile/page rows is visible (not a notifications panel, not a Messenger panel, not a share dialog). "
                   "In text put exactly: CURRENT || ROW1 | ROW2 | ROW3 ... where CURRENT is the name of the profile/page that is active (shown at the top of the panel, "
                   "or marked as the current one in the dialog) and the ROWS are ALL the profile/page names listed (include the active one), each exactly as written, "
@@ -109,6 +123,7 @@ class Driver:
         self.auto_recoveries = 0            # Esc-only recoveries in the current group
         self.memory = []                    # rolling recap of the last steps, appended to every vision prompt
         self.screen_desc = ""               # the model's last description of an unexpected screen (shown in a pause)
+        self.just_switched = False          # an identity switch happened: the post page must show the Page as the owner before sharing
         self.no_recover = False             # True from the final guards on: nothing at/after the Post decision pauses, it stops
         self.snap_n = 0
         self.cur_group = ""
@@ -690,9 +705,85 @@ class Driver:
         part = [r for r in rows if len(norm_name(r)) >= 4 and (w in norm_name(r) or norm_name(r) in w)]
         return part[0] if len(part) == 1 else None
 
+    def open_profiles_panel(self):
+        """After the dropdown is open, ALWAYS go to the FULL profile list (the short dropdown may not list the Page): click
+        "عرض كل الملفات الشخصية" and PROVE the full list is on screen with a names-list read. Same pause rails as the menu."""
+        tries = 0
+        while True:
+            res = self.read(T_PROFILE_PANEL)                  # the full list may already be open (or the user opened it during a pause)
+            got = self._parse_names(res)
+            if got:
+                return got
+            for _ in range(2):
+                try:
+                    self.click(T_SEE_ALL)
+                except SkipGroup:
+                    self.mon.log(event="identity_see_all_not_found", group=self.cur_group)
+                    self.esc(1)
+                    self.sleep(self.rng.uniform(0.8, 1.6))
+                    self.open_account_menu()
+                    continue
+                self.sleep(self.rng.uniform(1.5, 2.5))
+                got = self._parse_names(self.read(T_PROFILE_PANEL))
+                if got:
+                    self.note("the full profile list is open")
+                    return got
+                self.mon.log(event="identity_panel_not_open", group=self.cur_group)
+            tries += 1
+            if tries > self.s.max_recoveries_per_step:
+                raise SkipGroup("failed", "the full profile list did not open")
+            self.recover("identity_panel",
+                         "مش قادر أفتح قايمة كل الملفات الشخصية (الزرار \"عرض كل الملفات الشخصية\" تحت قايمة الحساب) والبرنامج ماضغطش على أي صف. "
+                         "افتحها بإيدك: دوس على الدايرة فوق، وبعدين \"عرض كل الملفات الشخصية\"، وسيب القايمة الكاملة ظاهرة. بعدين اضغط Enter.",
+                         SkipGroup("failed", "the full profile list did not open"), "identity")
+
+    def _parse_names(self, res):
+        if not (res.get("found") and res.get("confidence", 0) >= self.s.vision_min_confidence):
+            return None
+        parts = [x.strip() for x in (res.get("text") or "").split("||")]
+        rows = [r.strip() for r in parts[1].split("|") if r.strip()] if len(parts) > 1 else []
+        return (parts[0], rows) if rows else None
+
+    def confirm_switch(self, want):
+        """SOFT signal (a log line): the 'تم التبديل إلى ...' toast or an active-name read. The hard proof is the owner check on the post page."""
+        for _ in range(2):
+            try:
+                res = self.read(T_SWITCH_DONE)
+            except SkipGroup:
+                return False
+            name = (res.get("text") or "").strip()
+            if res.get("found") and name and self.pick_page_row([name], want) is not None:
+                self.mon.log(event="switch_confirmed", name=name, group=self.cur_group)
+                return True
+            self.sleep(self.rng.uniform(1.5, 2.5))
+        self.mon.log(event="switch_not_confirmed", group=self.cur_group)
+        return False
+
+    def check_owner(self, page):
+        """Hard check right after a switch, once the post is open again: if the post page names who is commenting/owning, it must be the Page.
+        Nothing readable = no verdict here (the composer guards still decide); a different name = stop this group."""
+        want = self.page_names.get(page)
+        self.just_switched = False
+        if not want:
+            return
+        res = self.read(T_OWNER)
+        name = (res.get("text") or "").strip()
+        if not (res.get("found") and name and res.get("confidence", 0) >= self.s.vision_min_confidence):
+            self.mon.log(event="owner_not_readable", group=self.cur_group)
+            return
+        if self.pick_page_row([name], want) is None:
+            self.identity_page = None
+            self.identity_fails += 1
+            if self.identity_fails >= self.s.identity_max_fails:
+                raise StopRun(f"could not act as the Page (post page names someone else {self.s.identity_max_fails} times)")
+            raise SkipGroup("failed", "the post page shows a different identity (read: %s)" % name[:40])
+        self.mon.log(event="owner_confirmed", name=name, group=self.cur_group)
+        self.note("the post page confirms the Page identity")
+
     def ensure_identity(self, page):
-        """Make the browser act as the Page (not the personal profile). Never trusts its own click: the composer re-reads the posting
-        identity before every Post (guards 2 and 3). Skipped when no page name is configured or the active identity is already the Page."""
+        """Make the browser act as the Page (not the personal profile): avatar -> dropdown PROVEN open -> "عرض كل الملفات الشخصية" ->
+        full list PROVEN open -> program-side row pick -> click -> soft switch confirmation. The composer guards (T_WHO, T_FINAL) and the
+        post-page owner check re-verify later. Skipped when no page name is configured or the active identity is already the Page."""
         want = self.page_names.get(page)
         if not want or self.identity_page == page:
             return
@@ -701,14 +792,21 @@ class Driver:
             self.esc(1)                                     # already acting as the Page
             self.identity_page = page
             return
+        cur, rows = self.open_profiles_panel()
+        if norm_name(cur) == norm_name(want):
+            self.esc(2)
+            self.identity_page = page
+            return
         row = self.pick_page_row(rows, want)
         if row is None:
             self.esc(2)
-            raise SkipGroup("failed", "the Page row is not in the account menu (rows read: %s)" % " | ".join(rows)[:120])
-        self.note("picked the Page row in the account menu")
-        self.click(f"the row for the profile or page named exactly: {row} (in the open account menu, or in the dialog \"ملفاتك الشخصية وصفحاتك\"). Click that row only, never another row")
+            raise SkipGroup("failed", "the Page row is not in the profile list (rows read: %s)" % " | ".join(rows)[:120])
+        self.note("picked the Page row in the full profile list")
+        self.click(f"the row for the profile or page named exactly: {row} (in the open profile list panel \"تحديد الملف الشخصي\" or the account menu). Click that row only, never another row")
         self.sleep(self.rng.uniform(4.0, 8.0))          # Facebook reloads as the other identity
+        self.confirm_switch(want)
         self.identity_page = page
+        self.just_switched = True
 
     # ------------------------------------------------------------------ one group
     def share_one(self, page, post_id, gid):
@@ -801,6 +899,8 @@ class Driver:
             if not visible:                           # the configured link opened a different page (stale/dead link, FB redirect): say so, never hunt for Share
                 self.out("اللينك المتسجل مش بيفتح البوست نفسه (فيسبوك فتح صفحة تانية). حدّث اللينك بالأمر: py -m fbshare.main set-post")
                 raise SkipGroup("skipped", "اللينك مش بيفتح البوست نفسه - حدثه بـ set-post")
+            if self.just_switched:
+                self.check_owner(page)
             try:
                 caption, chash = make_caption(self.db, day, self.captions.get(page) or ["مشاركة"], self.rng)
             except RuntimeError:

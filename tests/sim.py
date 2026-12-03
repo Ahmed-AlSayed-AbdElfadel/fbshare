@@ -200,6 +200,7 @@ class SimBackend:
         self.keys.append(name)
         if name == "escape":
             self.w.menu_open = False
+            self.w.panel_open = False
             self.w.screen = "post"
             self.w.chosen = None
 
@@ -257,8 +258,11 @@ class SimBackend:
         tgt = w.last_target                    # legacy vision-located clicks (account menu / identity switch only)
         if tgt == "avatar":
             w.menu_open = True
+        elif tgt == "seeall":
+            w.panel_open = True
         elif tgt == "switchrow":
             w.menu_open = False
+            w.panel_open = False
             if w.can_switch:
                 w.identity = w.switch_to
         else:
@@ -371,6 +375,22 @@ class SimVision:
             return base
         if "account menu button" in task:
             return found("avatar")
+        if task == D.T_PROFILE_PANEL:
+            if not getattr(w, "panel_open", False) or getattr(w, "panel_never_opens", False):
+                base["text"] = "none"
+                return base
+            rows = getattr(w, "menu_rows", None) or ["Ahmed Personal", "My Bag Page", "My Page"]
+            base["found"] = True
+            base["text"] = (w.identity or "") + " || " + " | ".join(rows)
+            return base
+        if "See all profiles" in task or "عرض كل الملفات الشخصية" in task and task.startswith("the button"):
+            return found("seeall")
+        if task == D.T_OWNER:
+            ow = getattr(w, "owner_name", None)
+            if ow:
+                base["found"] = True
+                base["text"] = ow
+            return base
         if task == D.T_ACCOUNT_MENU:
             if not getattr(w, "menu_open", False) or getattr(w, "menu_never_opens", False):
                 base["text"] = "none"

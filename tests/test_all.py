@@ -2868,7 +2868,7 @@ class T51_identity_on_clean_page(unittest.TestCase):
         row_tasks = [t for t in asked if "named exactly:" in t]
         self.assertEqual(len(row_tasks), 1)
         self.assertIn("شنطتي - My Bag Page", row_tasks[0])
-        self.assertIn("ملفاتك الشخصية وصفحاتك", row_tasks[0])
+        self.assertIn("تحديد الملف الشخصي", row_tasks[0])
 
     def test_row_pick_is_program_side_and_never_guesses(self):
         from fbshare.driver import Driver
@@ -2885,6 +2885,90 @@ class T51_identity_on_clean_page(unittest.TestCase):
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
         self.assertNotEqual(e["w"].identity, "My Bag Page")
         self.assertEqual(e["w"].post_clicks, 0)
+
+
+class T52_full_profile_list_flow(unittest.TestCase):
+    PN = {"p1": "My Bag Page"}
+
+    def env(self, **kw):
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal", **kw)
+        e["lines"] = []
+        e["d"].out = e["lines"].append
+        return e
+
+    def tasks(self, e):
+        asked = []
+        orig = e["vis"].ask
+        e["vis"].ask = lambda j, t: (asked.append(t), orig(j, t))[1]
+        return asked
+
+    def test_exact_sequence_menu_then_see_all_then_panel_then_row_then_post_link(self):
+        from fbshare import driver as D
+        e = self.env()
+        asked = self.tasks(e)
+        e["w"].owner_name = "My Bag Page"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        order = [("menu" if t == D.T_ACCOUNT_MENU else "see_all" if t == D.T_SEE_ALL else "panel" if t == D.T_PROFILE_PANEL
+                  else "row" if "named exactly:" in t else "switch" if t == D.T_SWITCH_DONE else "owner" if t == D.T_OWNER
+                  else "post" if t == D.T_POST else None) for t in asked]
+        order = [x for x in order if x]
+        i = lambda k: order.index(k)
+        self.assertTrue(i("menu") < i("see_all") < order.index("panel", i("see_all")) < i("row") < i("switch") < i("post") < i("owner"))
+        self.assertEqual(e["be"].urls[0], "https://www.facebook.com/")
+        self.assertEqual(e["be"].urls[-1], "https://example/post")
+        self.assertEqual(e["w"].identity, "My Bag Page")
+
+    def test_panel_that_never_opens_pauses_and_never_clicks_a_row(self):
+        asked = []
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal", ask=lambda p, t: (asked.append(p), "s")[1])
+        e["lines"] = []
+        e["d"].out = e["lines"].append
+        e["w"].panel_never_opens = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(len(asked), 1)
+        self.assertTrue(any("كل الملفات الشخصية" in l for l in e["lines"]))
+        self.assertNotEqual(e["w"].identity, "My Bag Page")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_panel_row_pick_refuses_ambiguous_rows(self):
+        e = self.env()
+        e["w"].menu_rows = ["Ahmed Personal", "My Bag Page Egypt", "My Bag Page Cairo"]
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertNotEqual(e["w"].identity, "My Bag Page")
+
+    def test_owner_check_different_name_stops_the_group(self):
+        e = self.env()
+        e["w"].owner_name = "Ahmed Personal"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertIsNone(e["d"].identity_page)
+
+    def test_owner_not_readable_is_no_verdict_composer_guards_decide(self):
+        e = self.env()                                   # sim returns found:false for the owner read
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+
+    def test_owner_check_runs_only_right_after_a_switch(self):
+        from fbshare import driver as D
+        e = make_env(NAMES[:3], page_names=self.PN, identity="My Bag Page")
+        asked = self.tasks(e)
+        e["d"].identity_page = "p1"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertNotIn(D.T_OWNER, asked)
+        self.assertNotIn(D.T_PROFILE_PANEL, asked)
+
+    def test_already_the_page_in_the_dropdown_skips_the_panel(self):
+        from fbshare import driver as D
+        e = make_env(NAMES[:3], page_names=self.PN, identity="My Bag Page")
+        asked = self.tasks(e)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertNotIn(D.T_SEE_ALL, asked)
+
+    def test_prompts_cover_both_titles_and_the_see_all_button(self):
+        from fbshare import driver as D
+        self.assertIn("تحديد الملف الشخصي", D.T_PROFILE_PANEL)
+        self.assertIn("عرض كل الملفات الشخصية", D.T_SEE_ALL)
+        self.assertIn("تم التبديل إلى", D.T_SWITCH_DONE)
+        self.assertIn("تعليق باسم", D.T_OWNER)
 
 
 if __name__ == "__main__":
