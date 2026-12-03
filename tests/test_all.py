@@ -2093,7 +2093,7 @@ class T45_vision_diag_and_setpost(unittest.TestCase):
 
 class T46_foreground_fix(unittest.TestCase):
     """Windows focus logic with the win32 calls replaced by a fake desktop: Chrome (hwnd 1), our terminal (hwnd 2), some other app (hwnd 3)."""
-    def make(self, fg, activates=True, chrome_exists=True, flag=True):
+    def make(self, fg, activates=True, chrome_exists=True, flag=True, minimizes=False):
         from fbshare.human import PyAutoGuiBackend
         b = PyAutoGuiBackend.__new__(PyAutoGuiBackend)
         st = {"fg": fg, "activated": []}
@@ -2106,6 +2106,13 @@ class T46_foreground_fix(unittest.TestCase):
             if activates:
                 st["fg"] = h
         b._activate = act
+        st["minimized"] = []
+        def mini(h):
+            st["minimized"].append(h)
+            if minimizes:
+                st["fg"] = 1                                       # Chrome was right behind the terminal
+        b._minimize = mini
+        b.describe_foreground = lambda: "exe#%s" % st["fg"]
         b._rect_of = lambda h: (0, 0, 1000, 700)
         b.allow_foreground_fix = flag
         import fbshare.human as H
@@ -2128,6 +2135,60 @@ class T46_foreground_fix(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             b.window_rect()
 
+    def test_focus_refused_then_terminal_minimised_chrome_comes_front(self):
+        b, st = self.make(2, activates=False, minimizes=True)
+        self.assertEqual(b.window_rect(), (0, 0, 1000, 700))
+        self.assertEqual(st["activated"], [1])                    # the fast path was tried first
+        self.assertEqual(st["minimized"], [2])                    # only OUR terminal was minimised
+        ev = b.pop_focus_events()
+        self.assertEqual([(e["method"], e["ok"]) for e in ev], [("minimize", True)])
+        self.assertEqual(ev[0]["before"], "exe#2")
+        self.assertEqual(ev[0]["after"], "exe#1")
+        self.assertFalse(b.allow_foreground_fix)
+
+    def test_fast_path_does_not_minimise(self):
+        b, st = self.make(2)
+        b.window_rect()
+        self.assertEqual(st["minimized"], [])
+        self.assertEqual([e["method"] for e in b.pop_focus_events()], ["foreground"])
+        self.assertEqual(b.pop_focus_events(), [])                # drained
+
+    def test_minimised_but_something_else_is_behind_still_refuses(self):
+        b, st = self.make(2, activates=False)                     # after minimising, fg stays 2 here: not Chrome
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+
+    def test_other_app_in_front_is_never_minimised(self):
+        b, st = self.make(3, activates=False, minimizes=True)
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+        self.assertEqual((st["activated"], st["minimized"]), ([], []))
+
+    def test_no_chrome_window_means_no_minimise(self):
+        b, st = self.make(2, chrome_exists=False, minimizes=True)
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+        self.assertEqual(st["minimized"], [])
+
+    def test_driver_logs_focus_events_and_foreground_at_the_pause(self):
+        import glob
+        e = make_env(NAMES[:3], ask=lambda p, t: "q")
+        be = e["be"]
+        calls = {"n": 0}
+        def wr():
+            calls["n"] += 1
+            raise RuntimeError("Chrome is not the foreground window")
+        be.window_rect = wr
+        be.describe_foreground = lambda: "WindowsTerminal.exe#77"
+        be.pop_focus_events = lambda: [{"before": "WindowsTerminal.exe#77", "method": "minimize", "ok": False}]
+        e["d"].no_recover = False
+        with self.assertRaises(StopRun):
+            e["d"].rect()
+        text = "".join(open(f, encoding="utf-8").read() for f in glob.glob(os.path.join(e["mon"].dir, "log-*.jsonl")))
+        self.assertIn('"event": "focus"', text)
+        self.assertIn('"event": "chrome_not_active"', text)
+        self.assertIn("WindowsTerminal.exe#77", text)
+
     def test_other_app_in_front_is_never_overridden(self):
         b, st = self.make(3)
         with self.assertRaises(RuntimeError):
@@ -2145,6 +2206,8 @@ class T46_foreground_fix(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             b.window_rect()
         self.assertTrue(b.allow_foreground_fix)                   # may be tried again on the next check
+        self.assertEqual(st["minimized"], [2])                    # it did try to hide our own terminal, nothing else
+        self.assertEqual(b.pop_focus_events()[-1]["ok"], False)
 
     def test_no_chrome_window_at_all_refuses(self):
         b, st = self.make(2, chrome_exists=False)

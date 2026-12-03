@@ -275,10 +275,31 @@ class PyAutoGuiBackend:
 
     allow_foreground_fix = False
 
+    def _minimize(self, hwnd):
+        """Hide our own terminal window. Minimising a window needs no foreground rights, so Windows' focus lock does not apply."""
+        import ctypes
+        ctypes.windll.user32.ShowWindow(hwnd, 6)            # SW_MINIMIZE
+
+    def describe_foreground(self):
+        try:
+            h = self._fg()
+            return "%s#%s" % (self._exe_name(h) or "?", h)
+        except Exception:
+            return "unknown"
+
+    def _note_focus(self, **kw):
+        self.__dict__.setdefault("focus_events", []).append(kw)
+
+    def pop_focus_events(self):
+        ev = self.__dict__.get("focus_events", [])
+        self.focus_events = []
+        return ev
+
     def window_rect(self):
         """Chrome window (left, top, width, height). Raises if Chrome is not the active window.
-        One exception, never a click on another window: when our OWN terminal is in front (Ahmed just pressed Enter there, or the
-        program was just started from it) and allow_foreground_fix is set, Chrome is brought to the front first and checked again."""
+        One exception, never a click on another window: when our OWN terminal is in front (the program was just started from it, or
+        Ahmed just pressed Enter there) and allow_foreground_fix is set, we first TRY to bring Chrome to the front (Windows may refuse),
+        and if that fails we MINIMISE our own terminal, so the Chrome window behind it becomes the front window. Then Chrome is checked again."""
         hwnd = self._fg()
         if not hwnd:
             raise RuntimeError("no foreground window")
@@ -286,13 +307,27 @@ class PyAutoGuiBackend:
             if not (self.allow_foreground_fix and self._is_own_terminal(hwnd)):
                 raise RuntimeError("Chrome is not the foreground window")
             ch = self._find_chrome()
+            before = self.describe_foreground()
             if ch is None:
+                self._note_focus(before=before, method="none", ok=False, why="no Chrome window found")
                 raise RuntimeError("Chrome is not the foreground window")
             self._activate(ch)
             time.sleep(0.5)
-            hwnd = self._fg()
-            if not hwnd or not self._chrome_hwnd_ok(hwnd):
-                raise RuntimeError("Chrome is not the foreground window")
+            h2 = self._fg()
+            if h2 and self._chrome_hwnd_ok(h2):
+                self._note_focus(before=before, method="foreground", ok=True, after=self.describe_foreground())
+                hwnd = h2
+            else:
+                after_try = self.describe_foreground()
+                self._minimize(hwnd)
+                time.sleep(0.8)
+                h3 = self._fg()
+                if h3 and self._chrome_hwnd_ok(h3):
+                    self._note_focus(before=before, method="minimize", ok=True, foreground_refused=after_try, after=self.describe_foreground())
+                    hwnd = h3
+                else:
+                    self._note_focus(before=before, method="minimize", ok=False, foreground_refused=after_try, after=self.describe_foreground())
+                    raise RuntimeError("Chrome is not the foreground window")
         self.allow_foreground_fix = False                # used once: the next time Chrome is not in front, the pause comes back
         return self._rect_of(hwnd)
 

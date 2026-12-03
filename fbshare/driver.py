@@ -109,17 +109,29 @@ class Driver:
                 raise StopRun("screen locked too long")
         return waited > 0   # True if we were locked: caller must re-screenshot
 
+    def _flush_focus(self):
+        pop = getattr(self.b, "pop_focus_events", None)
+        if pop:
+            for ev in pop():
+                self.mon.log(event="focus", **ev)
+
     def rect(self):
         """Chrome window rectangle. If Chrome is not the active window, wait a little, then stop the run (never click elsewhere)."""
         for rnd in range(self.s.max_recoveries_per_step + 1):
             for _ in range(4):
                 try:
-                    return self.b.window_rect()
+                    r = self.b.window_rect()
+                    self._flush_focus()
+                    return r
                 except RuntimeError:
+                    self._flush_focus()
                     self.sleep(self.rng.uniform(3, 6))
             if rnd >= self.s.max_recoveries_per_step:
                 break
-            self.recover("chrome_not_active", "نافذة كروم مش هي النافذة الأمامية. اضغط على نافذة كروم (على شريط العنوان) عشان تبقى قدام وماتغطيهاش بأي برنامج.",
+            desc = getattr(self.b, "describe_foreground", None)
+            self.mon.log(event="chrome_not_active", foreground=desc() if desc else "unknown", group=self.cur_group)
+            self.recover("chrome_not_active", "نافذة كروم مش هي النافذة الأمامية. البرنامج بيخبي نافذة التيرمنال لوحده عشان كروم يظهر قدام (ترجّعها من شريط المهام لو احتجتها). "
+                         "دوس على شريط عنوان كروم عشان يبقى قدام وماتغطيهاش بأي برنامج، وبعدين رجّع التيرمنال من شريط المهام واضغط Enter.",
                          StopRun("Chrome is not the active window"), "window")
         raise StopRun("Chrome is not the active window")
 
