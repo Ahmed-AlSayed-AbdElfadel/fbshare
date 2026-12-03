@@ -54,6 +54,13 @@ T_POST = ("Is the post to share open on screen right now: the post or reel itsel
           "or a list of posts, not a home page)? Answer found=true ONLY if the post/reel itself is open and visible; answer found=false "
           "for a page profile, a feed, or any other page. Put 'deleted' in text if the page says the post is unavailable or deleted.")
 
+T_RECOVER = ("The program expected a different screen and cannot find it. Describe what is covering or replacing it and say whether ONE press of the "
+             "Escape key would safely get back. Put in text exactly: ACTION || DESCRIPTION  where ACTION is 'esc' or 'none' and DESCRIPTION is one short "
+             "sentence in Arabic about what is on screen. Use 'esc' ONLY for a pop-up, drop-down menu, notification panel, photo viewer, tooltip or ad "
+             "that is NOT Facebook's own share dialog, group picker, or the post composer \"إنشاء منشور\" and is not a login or checkpoint page. "
+             "Use 'none' when the screen is just loading, when a Facebook share dialog / group picker / composer is on screen, when it is a login or "
+             "checkpoint page, or when you are unsure. found=true only if ACTION is esc.")
+
 CLOSE_LABELS = {"x", "×", "✕", "✖", "close", "dismiss", "not now", "no thanks", "maybe later", "إغلاق", "اغلاق", "ليس الآن", "ليس الان", "لاحقا", "لا شكرا"}
 SHORTCUT_OFF_LABELS = {"إيقاف التشغيل", "ايقاف التشغيل", "turn off"}
 DISMISS_KINDS_IN_DIALOG = ("toast", "banner", "shortcuts")   # inside the share dialog flow only these: a "dialog" there could be Facebook's own share dialog
@@ -87,6 +94,9 @@ class Driver:
         self.ask = ask                      # ask(prompt, timeout_s) -> text | None. None = no console: recoverable problems stop as before
         self.out = out
         self.dismissals = 0                 # autonomous overlay dismissals in the current group
+        self.auto_recoveries = 0            # Esc-only recoveries in the current group
+        self.memory = []                    # rolling recap of the last steps, appended to every vision prompt
+        self.screen_desc = ""               # the model's last description of an unexpected screen (shown in a pause)
         self.no_recover = False             # True from the final guards on: nothing at/after the Post decision pauses, it stops
         self.snap_n = 0
         self.cur_group = ""
@@ -170,6 +180,10 @@ class Driver:
         self.out("")
         self.out("\a=== البرنامج وقف مؤقتا (ماضغطش حاجة) ===")
         self.out(instruction)
+        if self.screen_desc:
+            self.out("جيمناي شايف على الشاشة: " + self.screen_desc)
+            self.screen_desc = ""
+        self.note("paused and asked the user for help")
         self.out("لما تخلص:  Enter = جرب الخطوة دي تاني   |   s = اتخطى الجروب ده   |   q = وقف البرنامج بأمان")
         for _ in range(10):
             ans = self.ask("> ", self.s.recovery_timeout_min * 60)
@@ -187,6 +201,40 @@ class Driver:
                 raise SkipGroup("skipped", "skipped by you during recovery")
             self.out("مش فاهم اللي كتبته. اكتب Enter (جرب تاني) أو s (اتخطى الجروب) أو q (وقف البرنامج).")
         raise StopRun("no valid answer to the pause (10 tries)")
+
+    def note(self, text):
+        """Rolling memory: a short recap of the last 3 program steps, sent with each vision prompt (flat cost, stateless calls)."""
+        self.memory = (self.memory + [text])[-3:]
+        self._push_context()
+
+    def _push_context(self):
+        try:
+            self.v.context = "; ".join(self.memory)
+        except Exception:
+            pass
+
+    def smart_recover(self, step):
+        """Vision describes the unexpected screen; the PROGRAM decides. Whitelist: one Escape key press, only when the model says the screen is
+        a plain pop-up/menu/ad (not a share dialog, picker or composer), confidence is high, never on the Post path, at most
+        max_auto_recover_per_group per group. The description is kept for the pause message if this does not help."""
+        if self.no_recover or not self.s.autonomous_dismiss or self.auto_recoveries >= self.s.max_auto_recover_per_group:
+            return False
+        try:
+            res = self.see(T_RECOVER)[0]
+        except SkipGroup:
+            return False
+        parts = [x.strip() for x in (res.get("text") or "").split("||")]
+        act = parts[0].lower() if parts else ""
+        self.screen_desc = parts[1][:200] if len(parts) > 1 else ""
+        ok = bool(res.get("found")) and act == "esc" and res.get("confidence", 0) >= self.s.share_vision_min_confidence
+        self.mon.log(event="recover_plan", step=step, action=act, desc=self.screen_desc, taken=ok, group=self.cur_group)
+        if not ok:
+            return False
+        self.auto_recoveries += 1
+        self.note("pressed Escape to close an unexpected screen")
+        self.esc(1)
+        self.sleep(self.rng.uniform(1.0, 2.0))
+        return True
 
     def auto_dismiss(self, step):
         """AUTONOMOUS recovery, whitelist of ONE action: click the close/dismiss control of a toast, banner or pop-up.
@@ -210,6 +258,7 @@ class Driver:
             pass
         sx, sy = pick_in_box(box, self.rng)
         self.dismissals += 1
+        self.note("closed a %s overlay with its close control" % kind)
         self.mon.log(event="auto_dismiss", kind=kind, label=label, box=[round(v) for v in box], step=step, group=self.cur_group)
         self.b.move_click(sx, sy, self.params)
         self.sleep(self.rng.uniform(1.0, 2.0))
@@ -294,6 +343,9 @@ class Driver:
                 waited = True
                 continue
             if self.auto_dismiss("read"):
+                continue
+            if self.smart_recover("read"):
+                waited = True
                 continue
             if i >= self.s.max_recoveries_per_step or not self.can_recover():
                 break
@@ -417,6 +469,7 @@ class Driver:
         for every box except Post. For Post, or without a console, it stops the whole run."""
         tries = 0
         waited = False
+        self.note("clicked the %s" % step)
         while True:
             self.need_calib()
             self.wait_unlocked()
@@ -543,6 +596,7 @@ class Driver:
                 sx, sy = pick_in_box(box, self.rng)
                 self.mon.log(event="share_located", box=[round(v) for v in box], conf=res.get("confidence"), group=self.cur_group)
                 self.b.move_click(sx, sy, self.params)
+                self.note("clicked the Share button")
                 self.sleep(self.rng.uniform(0.6, 1.6))
                 self.snap("share_button")
                 return
@@ -550,6 +604,8 @@ class Driver:
                 waited = True
                 continue
             if why != "window moved" and self.auto_dismiss("share_button"):
+                continue
+            if why != "window moved" and self.smart_recover("share_button"):
                 continue
             tries += 1
             if tries > self.s.max_recoveries_per_step:
@@ -609,6 +665,10 @@ class Driver:
         self.cur_group = gid
         self.cur_page = page
         self.dismissals = 0
+        self.auto_recoveries = 0
+        self.memory = []
+        self.screen_desc = ""
+        self._push_context()
         self.no_recover = False
         self.snap_n = 0
         # ---- pre-checks (the DB re-checks every rule right before the share, T8/T17)
@@ -646,6 +706,7 @@ class Driver:
             self.rect()                                  # keys go only to a foreground Chrome
             self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
             self.b.navigate(self.post_urls.get(page, ""))
+            self.note("opened the post link")
             self.sleep(self.rng.uniform(2.5, 5.0))
             if self.page_names.get(page) and self.identity_page != page:
                 try:
@@ -698,7 +759,8 @@ class Driver:
                                 "group picker did not open after the menu click",
                                 "شاشة اختيار الجروبات (\"مشاركة مع\") ماظهرتش بعد اختيار الخيار من القايمة. اقفل أي حاجة فوق الشاشة وافتح الشاشة دي.")
             self.pclick("search", "search_box")
-            self.b.type_text(g["name"], self.params)       # full name: with a fixed first-result click a partial name only adds wrong rows
+            self.b.type_text(g["name"], self.params)
+            self.note("typed the group name in the search box")       # full name: with a fixed first-result click a partial name only adds wrong rows
             self.sleep(self.rng.uniform(1.5, 3.0))
             first = self.read(T_FIRST_RESULT).get("text", "")
             if not self.names_match(first, g):
@@ -726,6 +788,7 @@ class Driver:
                             esc_on_fail=True)
             self.pclick("caption", "caption_box")
             self.b.type_text(caption, self.params)
+            self.note("typed the caption")
             self.snap("caption_typed")
             self.no_recover = True            # from here on nothing pauses: a problem at/after the Post decision stops or skips
             # ---- destination: verified at the picker (first row read twice, then clicked); the composer shows no group name

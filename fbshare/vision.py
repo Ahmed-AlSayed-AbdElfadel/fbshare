@@ -185,6 +185,15 @@ class GeminiVision:
             return 0, "network error: " + type(ex).__name__
         return status, self._short(txt, [key]) if status != 200 else "OK"
 
+    context = ""        # rolling text memory of the last few program steps, set by the driver; background only
+
+    def _context(self):
+        c = (getattr(self, "context", "") or "").strip()
+        if not c:
+            return ""
+        return ("\n\nBackground only (what the program did in the last steps; the screenshot is the only truth, never copy a coordinate from here "
+                "and never change the JSON answer format because of it): " + c[:400])
+
     def ask(self, jpeg: bytes, task: str):
         day = self.qday()
         if getattr(self, "_fday", None) != day:      # failures reset when the quota day rolls over
@@ -203,7 +212,7 @@ class GeminiVision:
                     raise VisionUnavailable("vision deadline (120 s) exceeded")
                 self.limiter.wait()
                 body = json.dumps({
-                    "contents": [{"parts": [{"text": PROMPT + task},
+                    "contents": [{"parts": [{"text": PROMPT + task + self._context()},
                                             {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}]}],
                     "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
                 }).encode()

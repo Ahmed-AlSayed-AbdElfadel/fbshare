@@ -2725,5 +2725,77 @@ class T49_import_respects_sheet_status(unittest.TestCase):
         self.assertEqual(db.group("g1")["status"], "active")
 
 
+class T50_rolling_memory_and_smart_recover(unittest.TestCase):
+    def env(self, recover_answer, hide_times=3):
+        from fbshare import driver as D
+        asked = []
+        e = make_env(NAMES[:3], ask=lambda p, t: (asked.append(p), "s")[1])
+        e["asked"] = asked
+        be = e["be"]
+        be.key = lambda name: be.keys.append(name)        # the pop-up closes; the Facebook screen underneath stays as it was
+        e["lines"] = []
+        e["d"].out = e["lines"].append
+        orig = e["vis"].ask
+        seen = {"hide": 0, "rec": 0}
+        def ask(j, t):
+            if t == D.T_MENU_OR_PICKER and seen["hide"] < hide_times:
+                seen["hide"] += 1
+                return {"page_state": "normal", "found": False, "confidence": 0.9, "text": "none"}
+            if t == D.T_RECOVER:
+                seen["rec"] += 1
+                return {"page_state": "normal", **recover_answer, "confidence": 0.95}
+            return orig(j, t)
+        e["vis"].ask = ask
+        e["seen"] = seen
+        return e
+
+    def test_memory_is_short_and_reaches_the_vision_object(self):
+        e = make_env(NAMES[:3])
+        e["d"].share_one("p1", "p1-d", "g0")
+        ctx = e["vis"].context
+        self.assertIn("typed the caption", ctx)
+        self.assertLessEqual(len(e["d"].memory), 3)
+        self.assertLessEqual(len(ctx.split("; ")), 3)
+
+    def test_memory_resets_per_group_and_prompt_stays_strict(self):
+        from fbshare.vision import GeminiVision
+        v = GeminiVision.__new__(GeminiVision)
+        v.context = ""
+        self.assertEqual(v._context(), "")
+        v.context = "clicked the Share button; typed the caption"
+        c = v._context()
+        self.assertIn("clicked the Share button", c)
+        self.assertIn("screenshot is the only truth", c)
+        self.assertLess(len(c), 700)
+
+    def test_esc_recovery_by_vision_choice_then_continues(self):
+        e = self.env({"found": True, "text": "esc || نافذة إعلان فوق الشاشة"}, hide_times=2)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["asked"], [])                          # no pause: the program handled it
+        self.assertEqual(e["be"].keys.count("escape"), 1)
+        self.assertEqual(e["d"].auto_recoveries, 1)
+
+    def test_none_answer_never_presses_esc_and_pause_shows_description(self):
+        e = self.env({"found": False, "text": "none || شاشة مشاركة فيسبوك لسه بتحمل"}, hide_times=99)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(e["d"].auto_recoveries, 0)
+        self.assertTrue(any("شاشة مشاركة فيسبوك لسه بتحمل" in l for l in e["lines"]))
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_esc_recoveries_are_capped_per_group(self):
+        e = self.env({"found": True, "text": "esc || إعلان"}, hide_times=99)
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["d"].auto_recoveries, e["s"].max_auto_recover_per_group)
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_low_confidence_esc_is_refused_and_disabled_setting_respected(self):
+        e = self.env({"found": True, "text": "esc || x"}, hide_times=99)
+        e["s"].autonomous_dismiss = False
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(e["seen"]["rec"], 0)
+        self.assertEqual(e["d"].auto_recoveries, 0)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

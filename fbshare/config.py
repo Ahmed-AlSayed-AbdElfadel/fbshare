@@ -36,6 +36,7 @@ class Settings:
     share_max_shift_y: float = 1.5        # ... and this x the calibrated height (a neighbouring Like/Comment button is about 1 width away)
     autonomous_dismiss: bool = True           # may click the close control of a toast/popup by itself (whitelist of one action)
     max_auto_dismiss_per_group: int = 3
+    max_auto_recover_per_group: int = 2       # Esc-only recovery steps the program may take by itself per group (vision picks, program checks)
     interactive_recovery: bool = True     # pause + tell Ahmed what to do, instead of stopping the run, for recoverable problems
     recovery_timeout_min: int = 30        # nobody answered the pause for this long: the run stops cleanly
     max_recoveries_per_step: int = 3
