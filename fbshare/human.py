@@ -403,6 +403,38 @@ class PyAutoGuiBackend:
         except Exception:
             return True       # fail closed: if we cannot tell, treat the screen as locked and do nothing
 
+    def launch_chrome(self, url):
+        """Cold start: no Chrome window yet -> open Chrome ourselves with the post URL. A window launched from the
+        user's own console session normally gets foreground rights, which sidesteps the focus fight entirely.
+        Returns "exists" (a Chrome window is already there - nothing to do), "launched", or "failed"."""
+        import sys
+        if sys.platform != "win32":
+            return "exists"                     # off Windows the environment provides the window
+        if self._find_chrome() is not None:
+            return "exists"
+        import os, subprocess
+        exe = None
+        for base in (os.environ.get("PROGRAMFILES", ""), os.environ.get("PROGRAMFILES(X86)", ""), os.environ.get("LOCALAPPDATA", "")):
+            cand = os.path.join(base, "Google", "Chrome", "Application", "chrome.exe") if base else ""
+            if cand and os.path.exists(cand):
+                exe = cand
+                break
+        try:
+            if exe:
+                subprocess.Popen([exe, "--new-window", "--start-maximized", url])
+            else:
+                os.startfile(url)               # last resort: the default browser, still launched from our console
+            self._note_focus(method="launch", ok=True)
+            return "launched"
+        except Exception as e:
+            self._note_focus(method="launch", ok=False, error=type(e).__name__)
+            return "failed"
+
+    def primary_screen(self):
+        """(left, top, width, height) of the primary monitor. The primary monitor always starts at (0,0)."""
+        sz = self.pg.size()
+        return (0, 0, int(sz.width), int(sz.height))
+
     def _set_clipboard(self, text):
         """Put text on the Windows clipboard (CF_UNICODETEXT). Returns True on success."""
         import ctypes
@@ -482,4 +514,3 @@ def map_norm(x, y, size, scale, offset):
     """Gemini answers on a 0-1000 grid (its native format). Grid -> crop pixels -> real screen coordinates."""
     w, h = size
     return map_point(x / 1000.0 * w, y / 1000.0 * h, scale, offset)
-

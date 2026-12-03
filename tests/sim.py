@@ -85,6 +85,12 @@ class World:
         self.dismiss_clicks = 0
         self.shift_until = 0          # sim-clock time until which everything "looks different" (a self-dismissing toast)
         self.overlay_calls = 0
+        self.chrome_absent = False      # no Chrome window at all until one is launched (cold start)
+        self.chrome_off_primary = False # the window sits on a second monitor
+        self.launch_outcome = "launched"# what launch_chrome returns when a launch is needed: launched | failed
+        self.launch_appears_after = 1   # window_rect polls until the launched window shows up
+        self.launch_appear_polls = 0
+        self.foreground_app = None      # e.g. "whatsapp.root.exe#123": who holds the foreground for the pause text
 
 
 def box_at(w, x, y):
@@ -138,12 +144,36 @@ class SimBackend:
         if getattr(self.w, "outside_screen", False):
             raise RuntimeError("Chrome window is outside the screen area")
 
+    def launch_chrome(self, url):
+        self.launch_calls = getattr(self, "launch_calls", []) + [url]
+        if not self.w.chrome_absent:
+            return "exists"
+        if self.w.launch_outcome != "launched":
+            return self.w.launch_outcome
+        self.w.launch_appear_polls = self.w.launch_appears_after
+        return "launched"
+
+    def primary_screen(self):
+        return (0, 0, 1600, 1000)
+
+    def describe_foreground(self):
+        return self.w.foreground_app or "unknown"
+
     def window_rect(self):
+        if self.w.chrome_absent:
+            if self.w.launch_appear_polls > 0:
+                self.w.launch_appear_polls -= 1
+                if self.w.launch_appear_polls == 0:
+                    self.w.chrome_absent = False
+            if self.w.chrome_absent:
+                raise RuntimeError("Chrome is not the active window")
         if self.w.chrome_inactive:
             raise RuntimeError("Chrome is not the active window")
         self.w.rect_calls += 1
         if self.w.move_rect_after_n_calls and self.w.rect_calls == self.w.move_rect_after_n_calls:
             self.w.rect = (50, 40, 1200, 900)
+        if self.w.chrome_off_primary:
+            return (2000, 100, 1200, 900)
         return self.w.rect
 
     def navigate(self, url):

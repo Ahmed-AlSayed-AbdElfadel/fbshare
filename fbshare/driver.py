@@ -98,6 +98,7 @@ class Driver:
         self.dry_tries = 0
         self.dry_stop = False               # dry run: enough groups seen, end the run
         self.window_end = None              # epoch seconds: the current window's end (breaks/waits never cross it)
+        self._bootstrapped = False          # the cold-start Chrome launch happens once per run
 
     # ------------------------------------------------------------------ helpers
     def day(self):
@@ -132,11 +133,21 @@ class Driver:
             if rnd >= self.s.max_recoveries_per_step:
                 break
             desc = getattr(self.b, "describe_foreground", None)
-            self.mon.log(event="chrome_not_active", foreground=desc() if desc else "unknown", group=self.cur_group)
-            self.recover("chrome_not_active", "نافذة كروم مش هي النافذة الأمامية. البرنامج بيخبي نافذة التيرمنال لوحده عشان كروم يظهر قدام (ترجّعها من شريط المهام لو احتجتها). "
-                         "دوس على شريط عنوان كروم عشان يبقى قدام وماتغطيهاش بأي برنامج، وبعدين رجّع التيرمنال من شريط المهام واضغط Enter.",
+            fg = desc() if desc else "unknown"
+            self.mon.log(event="chrome_not_active", foreground=fg, group=self.cur_group)
+            self.recover("chrome_not_active", self._chrome_not_active_text(fg),
                          StopRun("Chrome is not the active window"), "window")
         raise StopRun("Chrome is not the active window")
+
+    def _chrome_not_active_text(self, fg):
+        """Pause text for Chrome-not-in-front. When another app holds the foreground, name it so he can just close it."""
+        exe = (fg or "").split("#")[0].strip().lower()
+        if exe and exe not in ("?", "unknown") and exe not in getattr(self.b, "OWN_TERMINALS", ()):
+            friendly = {"whatsapp.root.exe": "واتساب", "whatsapp.exe": "واتساب"}.get(exe, exe.replace(".exe", ""))
+            return ("نافذة كروم مش هي النافذة الأمامية. اللي قدام دلوقتي: %s. اقفل %s خالص (أو صغّره) عشان كروم يبقى قدام، "
+                    "وماتغطيش كروم بأي برنامج، وبعدين اضغط Enter." % (friendly, friendly))
+        return ("نافذة كروم مش هي النافذة الأمامية. البرنامج بيخبي نافذة التيرمنال لوحده عشان كروم يظهر قدام (ترجّعها من شريط المهام لو احتجتها). "
+                "دوس على شريط عنوان كروم عشان يبقى قدام وماتغطيهاش بأي برنامج، وبعدين رجّع التيرمنال من شريط المهام واضغط Enter.")
 
     def can_recover(self):
         return self.ask is not None and not self.no_recover and self.s.interactive_recovery
@@ -571,7 +582,7 @@ class Driver:
         want = self.page_names.get(page)
         if not want or self.identity_page == page:
             return
-        self.click("the round profile picture / account menu button in the top corner of the Facebook header (on the left side in an Arabic right-to-left layout, on the right side in an English layout)")
+        self.click("the account menu button in the top corner of the Facebook header: the round avatar, which can be a personal profile photo OR a page logo (a circle with letters or a brand mark, e.g. 'MB'), and it may carry a small red notification badge with a number - pick it anyway (on the left side in an Arabic right-to-left layout, on the right side in an English layout)")
         self.sleep(self.rng.uniform(1.0, 2.0))
         cur = self.read("Read the name of the profile or page that is currently active, shown at the top of the open account menu. Put only the name in text.")
         if norm_name(cur.get("text")) != norm_name(want):
@@ -818,9 +829,59 @@ class Driver:
                     break
         return out
 
+    def bootstrap_chrome(self, page=None):
+        """Cold start, once per run: no Chrome window yet -> launch it ourselves with the post URL (a window started
+        from the user's own console normally gets foreground rights), wait for it, and require the primary screen.
+        When Chrome is already there this does nothing and the usual foreground gates run instead."""
+        if self._bootstrapped:
+            return
+        self._bootstrapped = True
+        launch = getattr(self.b, "launch_chrome", None)
+        if launch is None:
+            return
+        url = (self.post_urls.get(page, "") if page else "") or "https://www.facebook.com/"
+        res = launch(url)
+        self._flush_focus()
+        self.mon.log(event="bootstrap", result=res, group=self.cur_group)
+        if res != "launched":
+            return
+        r = None
+        deadline = self.clock() + 90                # a fresh window can take a while on a slow machine
+        while self.clock() < deadline:
+            try:
+                r = self.b.window_rect()
+                break
+            except RuntimeError:
+                self._flush_focus()
+                self.sleep(2.0)
+        self._flush_focus()
+        if r is None:
+            return                                  # no window showed up: the normal chrome_not_active pause handles it
+        self._check_primary_screen(r)
+
+    def _check_primary_screen(self, r):
+        """Chrome must sit on the primary monitor (screenshots and calibration assume it). One pause to move it, then stop."""
+        primary = getattr(self.b, "primary_screen", None)
+        if primary is None:
+            return
+        pl, pt, pw, ph = primary()
+        cx, cy = r[0] + r[2] / 2.0, r[1] + r[3] / 2.0
+        if pl <= cx < pl + pw and pt <= cy < pt + ph:
+            return
+        self.mon.log(event="chrome_not_primary", rect=[round(v) for v in r], primary=[pl, pt, pw, ph], group=self.cur_group)
+        self.recover("chrome_not_primary",
+                     "كروم اتفتح على شاشة تانية مش شاشة اللابتوب. حرّك نافذة كروم لشاشة اللابتوب (اسحبها من شريط العنوان فوق لحد ما تيجي على شاشة اللابتوب)، وبعدين اضغط Enter.",
+                     StopRun("Chrome is not on the primary screen"), "window")
+        r2 = self.rect()
+        cx, cy = r2[0] + r2[2] / 2.0, r2[1] + r2[3] / 2.0
+        if not (pl <= cx < pl + pw and pt <= cy < pt + ph):
+            raise StopRun("Chrome is not on the primary screen")
+
     def run_window(self, sessions, window_end_ts):
         """Run sessions until the window ends. Returns the sessions NOT started (carried over / logged)."""
         left = list(sessions)
+        if left and left[0]:
+            self.bootstrap_chrome(left[0][0][0])
         self.window_end = window_end_ts
         while left and self.clock() < window_end_ts:
             sess = left.pop(0)
@@ -835,4 +896,3 @@ class Driver:
                 break
             self.sleep(brk)
         return left
-

@@ -1746,6 +1746,88 @@ class T43_autonomous_dismissal(unittest.TestCase):
         self.assertEqual(len(e["asks"]), 1)
 
 
+class T45_cold_start_bootstrap(unittest.TestCase):
+    def runw(self, e):
+        return e["d"].run_window([[("p1", "p1-d", "g0")]], e["clock"].now() + 3600)
+
+    def events(self, e):
+        return open(os.path.join(e["mon"].dir, [f for f in os.listdir(e["mon"].dir) if f.endswith(".jsonl")][0])).read()
+
+    def test_no_chrome_window_launches_it_with_the_post_url(self):
+        e = make_env(NAMES[:3])
+        e["w"].chrome_absent = True
+        e["w"].launch_appears_after = 2
+        self.runw(e)
+        self.assertEqual(e["be"].launch_calls, ["https://example/post"])
+        self.assertEqual(e["w"].posted_log, [NAMES[0]])
+        ev = self.events(e)
+        self.assertIn("bootstrap", ev)
+        self.assertIn("launched", ev)
+
+    def test_chrome_already_there_means_no_wait(self):
+        e = make_env(NAMES[:3])
+        self.runw(e)
+        self.assertEqual(e["be"].launch_calls, ["https://example/post"])   # asked; the backend answered "exists"
+        self.assertEqual(e["w"].posted_log, [NAMES[0]])
+
+    def test_bootstrap_happens_once_per_run(self):
+        e = make_env(NAMES[:3])
+        e["d"].run_window([[("p1", "p1-d", "g0")], [("p1", "p1-d", "g1")]], e["clock"].now() + 7200)
+        self.assertEqual(e["be"].launch_calls, ["https://example/post"])   # one launch check for the whole run
+
+    def test_launch_failure_falls_back_to_the_normal_foreground_path(self):
+        e = make_env(NAMES[:3])                                            # ask=None: no console, fallbacks raise
+        e["w"].chrome_absent = True
+        e["w"].launch_outcome = "failed"
+        with self.assertRaises(StopRun):
+            self.runw(e)                                                   # the usual chrome_not_active gate, unchanged
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_window_off_primary_pauses_then_continues_once_moved(self):
+        asks = []
+        def ask(p, t):
+            asks.append(1)
+            e["w"].chrome_off_primary = False                              # he drags Chrome onto the laptop screen, then Enter
+            return ""
+        e = make_env(NAMES[:3], ask=ask)
+        e["w"].chrome_absent = True
+        e["w"].chrome_off_primary = True
+        self.runw(e)
+        self.assertEqual(asks, [1])
+        self.assertEqual(e["w"].posted_log, [NAMES[0]])
+        self.assertIn("chrome_not_primary", self.events(e))
+
+    def test_window_staying_off_primary_stops_the_run(self):
+        e = make_env(NAMES[:3], ask=lambda p, t: "")
+        e["w"].chrome_absent = True
+        e["w"].chrome_off_primary = True
+        with self.assertRaises(StopRun):
+            self.runw(e)
+        self.assertEqual(e["be"].moves, 0)                                 # never clicks on the wrong screen
+
+
+    def test_pause_names_the_app_in_front(self):
+        lines = []
+        e = make_env(NAMES[:3], ask=lambda p, t: "q")
+        e["d"].out = lambda *a: lines.append(" ".join(str(x) for x in a))
+        e["w"].chrome_inactive = True
+        e["w"].foreground_app = "whatsapp.root.exe#328888"
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        text = "\n".join(lines)
+        self.assertIn("واتساب", text)                                   # names the app so he can close it
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_pause_without_a_named_app_keeps_the_generic_text(self):
+        lines = []
+        e = make_env(NAMES[:3], ask=lambda p, t: "q")
+        e["d"].out = lambda *a: lines.append(" ".join(str(x) for x in a))
+        e["w"].chrome_inactive = True                                   # foreground unknown (or our own terminal)
+        with self.assertRaises(StopRun):
+            e["d"].share_one("p1", "p1-d", "g0")
+        self.assertNotIn("اللي قدام دلوقتي", "\n".join(lines))
+
+
 class T44_signed_updates(unittest.TestCase):
     SEED = bytes(range(32))
     OTHER = bytes(range(1, 33))
@@ -2349,4 +2431,3 @@ class T47_reels_mode(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-
