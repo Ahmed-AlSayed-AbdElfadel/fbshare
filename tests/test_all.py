@@ -2654,5 +2654,57 @@ class T48_post_link_wrong_page(unittest.TestCase):
         self.assertTrue(all(ev.get("url") for ev in navs))
 
 
+class T49_import_respects_sheet_status(unittest.TestCase):
+    """groups.csv may carry the tracker sheet's status column: only active rows are imported/kept; hold is the sheet's
+    state (flippable both ways); program-set states (ambiguous, cooldown, rejections) are never resurrected by the file."""
+    def rows(self, *specs):
+        return [{"group_id": g, "page_id": p, "name": n, **({"status": s} if s is not None else {})} for g, p, n, s in specs]
+
+    def test_non_active_new_rows_are_never_imported(self):
+        from fbshare.db import DB
+        db = DB(":memory:")
+        res = db.import_groups(self.rows(("g1", "p1", "A", "active"), ("g2", "p1", "B", "hold"),
+                                         ("g3", "p1", "C", "excluded"), ("g4", "p1", "D", None)))
+        self.assertEqual((res["added"], res["skipped"]), (2, 2))
+        self.assertIsNotNone(db.group("g1"))
+        self.assertIsNotNone(db.group("g4"))
+        self.assertIsNone(db.group("g2"))
+        self.assertIsNone(db.group("g3"))
+
+    def test_existing_active_row_flips_to_hold_and_stops_being_eligible(self):
+        from fbshare.db import DB
+        db = DB(":memory:")
+        db.import_groups(self.rows(("g1", "p1", "A", None)))
+        res = db.import_groups(self.rows(("g1", "p1", "A", "hold")))
+        self.assertEqual(res["held"], 1)
+        self.assertEqual(db.group("g1")["status"], "hold")
+        self.assertEqual(db.eligible_groups("p1", 0, "2026-12-03", 3), [])
+
+    def test_program_set_states_are_never_resurrected(self):
+        from fbshare.db import DB
+        db = DB(":memory:")
+        db.import_groups(self.rows(("g1", "p1", "A", None), ("g2", "p1", "A", None)))   # same name in one page => ambiguous
+        self.assertEqual(db.group("g1")["status"], "ambiguous")
+        db.import_groups(self.rows(("g1", "p1", "A", "active")))
+        self.assertEqual(db.group("g1")["status"], "ambiguous")
+
+    def test_sheet_hold_comes_back_only_when_the_sheet_says_active(self):
+        from fbshare.db import DB
+        db = DB(":memory:")
+        db.import_groups(self.rows(("g1", "p1", "A", None)))
+        db.import_groups(self.rows(("g1", "p1", "A", "hold")))
+        self.assertEqual(db.group("g1")["status"], "hold")
+        res = db.import_groups(self.rows(("g1", "p1", "A", "active")))
+        self.assertEqual(res["reactivated"], 1)
+        self.assertEqual(db.group("g1")["status"], "active")
+
+    def test_no_status_column_is_exactly_the_old_behaviour(self):
+        from fbshare.db import DB
+        db = DB(":memory:")
+        res = db.import_groups(self.rows(("g1", "p1", "A", None)))
+        self.assertEqual((res["added"], res["held"], res["reactivated"], res["skipped"]), (1, 0, 0, 0))
+        self.assertEqual(db.group("g1")["status"], "active")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

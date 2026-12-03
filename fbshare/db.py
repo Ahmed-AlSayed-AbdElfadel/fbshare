@@ -61,20 +61,39 @@ class DB:
 
     # ---- groups
     def import_groups(self, rows):
-        """rows: dicts with group_id, page_id, name. A group belongs to ONE page. Duplicate names in a page => ambiguous."""
+        """rows: dicts with group_id, page_id, name and an OPTIONAL status column (from the tracker sheet).
+        A group belongs to ONE page. Duplicate names in a page => ambiguous.
+        Status rules: a NEW row is imported only when status is empty/'active' (anything else is skipped). An EXISTING
+        'active' row flips to 'hold' when the file says non-active; 'hold' flips back only when the file says 'active' -
+        'hold' is the sheet's state. Program-set states (ambiguous, cooldown, rejections) are never resurrected by the file."""
+        added = held = reactivated = skipped = 0
         for r in rows:
             gid = str(r["group_id"])
-            ex = self.c.execute("SELECT page_id FROM groups WHERE group_id=?", (gid,)).fetchone()
+            sheet = (r.get("status") or "").strip().lower()
+            ex = self.c.execute("SELECT page_id, status FROM groups WHERE group_id=?", (gid,)).fetchone()
             if ex and ex["page_id"] != r["page_id"]:
                 raise ValueError(f"group {gid} already belongs to {ex['page_id']}")
-            self.c.execute(
-                "INSERT OR IGNORE INTO groups(group_id,page_id,name,name_norm) VALUES(?,?,?,?)",
-                (gid, r["page_id"], r["name"], norm_name(r["name"])))
+            if ex is None:
+                if sheet and sheet != "active":
+                    skipped += 1
+                    continue
+                self.c.execute(
+                    "INSERT OR IGNORE INTO groups(group_id,page_id,name,name_norm) VALUES(?,?,?,?)",
+                    (gid, r["page_id"], r["name"], norm_name(r["name"])))
+                added += self.c.execute("SELECT changes() n").fetchone()["n"]
+            elif sheet and sheet != "active":
+                if ex["status"] == "active":
+                    self.c.execute("UPDATE groups SET status='hold' WHERE group_id=?", (gid,))
+                    held += 1
+            elif sheet == "active" and ex["status"] == "hold":
+                self.c.execute("UPDATE groups SET status='active' WHERE group_id=?", (gid,))
+                reactivated += 1
         # flag identical names (can't be told apart in the share dialog)
         self.c.execute("""UPDATE groups SET status='ambiguous' WHERE status='active' AND EXISTS
                           (SELECT 1 FROM groups g2 WHERE g2.page_id=groups.page_id AND g2.name_norm=groups.name_norm
                            AND g2.group_id<>groups.group_id)""")     # same normalized name inside ONE page (other pages do not matter)
         self.c.commit()
+        return {"added": added, "held": held, "reactivated": reactivated, "skipped": skipped}
 
     def count_prefix(self, page_id, prefix_norm):
         """How many groups of this page (any status) have a normalized name starting with prefix_norm."""

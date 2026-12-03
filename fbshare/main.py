@@ -1,6 +1,6 @@
 """Entry point (runs on Ahmed's Windows laptop).
   python -m fbshare.main setup-key      # paste the Gemini key once (hidden input, DPAPI-encrypted)
-  python -m fbshare.main import groups.csv   # columns: group_id,page_id,name
+  python -m fbshare.main import groups.csv   # columns: group_id,page_id,name (optional: status - only active rows are imported/kept)
   python -m fbshare.main lists          # export accepted_groups.csv, rejected_groups.csv, pending_groups.csv
   python -m fbshare.main add-key        # add a second key (separate project)
   python -m fbshare.main set-post PAGE URL   # change the post link of a page in config.json (backup kept)
@@ -320,8 +320,9 @@ if __name__ == "__main__":
         print("update key saved." if not old else "update key REPLACED (old one: %s...)." % old[:8])
     elif a[0] == "import":
         db = DB(Settings().db_path)
-        db.import_groups(list(csv.DictReader(open(a[1], encoding="utf-8-sig"))))
-        print("imported")
+        res = db.import_groups(list(csv.DictReader(open(a[1], encoding="utf-8-sig"))))
+        print("تم: اتضاف %d جروب، اتحجز (hold) %d، رجع active %d، اتخطى %d مش active في الملف." %
+              (res["added"], res["held"], res["reactivated"], res["skipped"]))
     elif a[0] == "add-key":
         secrets_store.prompt_and_save(add=True)
     elif a[0] == "resolve":            # python -m fbshare.main resolve <group_id> posted|rejected   (after checking a pending group)
