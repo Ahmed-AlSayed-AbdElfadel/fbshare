@@ -58,5 +58,13 @@
  {
   "cmd": "{\"args\":{\"lines\":60},\"exp\":1796318890,\"id\":15,\"kind\":\"tail\",\"timeout\":40}",
   "sig": "a28c3102dcb3327027c25203ab54ca3e51b273c826d29331047ffd8bbc8e54b4b41e864596703253703599fadc646e1845e180d1741fd54c96c83ad986959304"
+ },
+ {
+  "cmd": "{\"args\":{},\"exp\":1796319159,\"id\":16,\"kind\":\"status\",\"timeout\":60}",
+  "sig": "35a5c6a4725fbb840179545c5d1abfc890bada8007a1289ed151335d959424e5de762e60aa226c7016eba2b08058def8772ee9260cc6e2ff86403fd577a59005"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem logs\\\\log-2026-12-03.jsonl | ForEach-Object { 'size',$_.Length,'modified',$_.LastWriteTime.ToString('HH:mm:ss') -join ' ' }; Get-Content logs\\\\log-2026-12-03.jsonl -Tail 6 | ForEach-Object { if($_.Length -gt 330){$_.Substring(0,330)}else{$_} }; (Get-Date).ToString('HH:mm:ss')\"},\"exp\":1796319161,\"id\":17,\"kind\":\"ps\",\"timeout\":40}",
+  "sig": "c68cdd499f51411bfcbade9431eceed9bec202e4e2a0df68ebdeb5985874c37a4a720a9e3290cfd6296c57cf886da227342fa3c6d56c7bae64c652e712887807"
  }
 ]
