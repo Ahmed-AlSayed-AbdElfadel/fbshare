@@ -1868,6 +1868,97 @@ class T45_cold_start_bootstrap(unittest.TestCase):
         self.assertEqual(e["vis"].calls - before, 2)
 
 
+class T46_live_monitor(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.dir, "shots"), exist_ok=True)
+        from fbshare.monitor_view import today_log
+        self.log = today_log(self.dir)
+
+    def write(self, text):
+        with open(self.log, "a", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_tail_reads_complete_lines_only_once(self):
+        from fbshare.monitor_view import tail_events
+        self.write(json.dumps({"event": "bootstrap", "result": "launched"}) + "\n")
+        evs, st = tail_events(self.dir)
+        self.assertEqual(len(evs), 1)
+        evs, st = tail_events(self.dir, st)
+        self.assertEqual(evs, [])                                       # nothing new: nothing repeated
+        self.write(json.dumps({"event": "share", "status": "posted"}) + "\n")
+        evs, st = tail_events(self.dir, st)
+        self.assertEqual([e["event"] for e in evs], ["share"])
+
+    def test_tail_waits_for_a_partial_line(self):
+        from fbshare.monitor_view import tail_events
+        self.write('{"event": "visi')
+        evs, st = tail_events(self.dir)
+        self.assertEqual(evs, [])                                       # half a line is not parsed
+        self.write('on", "conf": 0.9}\n')
+        evs, st = tail_events(self.dir, st)
+        self.assertEqual([e["event"] for e in evs], ["vision"])
+        self.assertEqual(evs[0]["conf"], 0.9)
+
+    def test_tail_missing_file_and_recreated_file(self):
+        from fbshare.monitor_view import tail_events
+        evs, st = tail_events(self.dir)
+        self.assertEqual((evs, os.path.exists(self.log)), ([], False))
+        self.write('{"event": "day_plan"}\n{"event": "share"}\n')
+        evs, st = tail_events(self.dir)
+        self.assertEqual(len(evs), 2)
+        with open(self.log, "w") as f:                                  # recreated shorter: offset resets
+            f.write('{"event": "stop"}\n')
+        evs, st = tail_events(self.dir, st)
+        self.assertEqual([e["event"] for e in evs], ["stop"])
+
+    def test_latest_shot_picks_the_newest(self):
+        from fbshare.monitor_view import latest_shot
+        self.assertIsNone(latest_shot(self.dir))
+        for n in ("2026-12-03-1000-read_the_name.jpg", "2026-12-03-2000-is_the_post.jpg"):
+            open(os.path.join(self.dir, "shots", n), "wb").write(b"x")
+        self.assertTrue(latest_shot(self.dir).endswith("2000-is_the_post.jpg"))
+
+    def test_status_lines(self):
+        from fbshare.monitor_view import status_ar
+        self.assertIn("واتساب", status_ar({"event": "chrome_not_active", "foreground": "whatsapp.root.exe#1"}))
+        self.assertIn("و قف".replace(" ", ""), status_ar({"event": "stop", "reason": "x"}))
+        self.assertTrue(status_ar({"event": "vision"}))
+        self.assertEqual(status_ar({}), "")
+
+    def test_collect_run_shots_after_the_last_day_plan(self):
+        from fbshare.timelapse import collect_run_shots, _shot_epoch
+        self.assertEqual(_shot_epoch("2026-12-03-1780000000-tag.jpg"), 1780000000)
+        day = os.path.basename(self.log)[4:14]
+        for ep in (1000, 2000, 3000):
+            open(os.path.join(self.dir, "shots", f"{day}-{ep}-t.jpg"), "wb").write(b"x")
+        self.assertEqual(len(collect_run_shots(self.dir)), 3)           # no jsonl: whole newest day
+        with open(self.log, "w") as f:
+            f.write(json.dumps({"event": "day_plan", "ts": 1500}) + "\n")
+        self.assertEqual([_shot_epoch(os.path.basename(p)) for p in collect_run_shots(self.dir)], [2000, 3000])
+
+    def test_make_gif(self):
+        from PIL import Image
+        from fbshare.timelapse import make_gif
+        day = os.path.basename(self.log)[4:14]
+        paths = []
+        for i, ep in enumerate((1000, 2000, 3000)):
+            p = os.path.join(self.dir, "shots", f"{day}-{ep}-t.jpg")
+            Image.new("RGB", (100, 60), (i * 80, 0, 0)).save(p, "JPEG")
+            paths.append(p)
+        out = make_gif(paths, os.path.join(self.dir, "t.gif"))
+        self.assertEqual(Image.open(out).n_frames, 3)
+
+    def test_every_vision_call_is_logged_for_the_feed(self):
+        e = make_env(NAMES[:3])
+        e["d"].share_one("p1", "p1-d", "g0")
+        events = [json.loads(l) for l in open(os.path.join(e["mon"].dir, [f for f in os.listdir(e["mon"].dir) if f.endswith(".jsonl")][0]), encoding="utf-8")]
+        vis = [ev for ev in events if ev.get("event") == "vision"]
+        self.assertTrue(vis)
+        self.assertTrue(all("task" in ev and "answer" in ev for ev in vis))
+
+
 class T44_signed_updates(unittest.TestCase):
     SEED = bytes(range(32))
     OTHER = bytes(range(1, 33))

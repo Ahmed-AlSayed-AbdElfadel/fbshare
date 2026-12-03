@@ -272,6 +272,19 @@ if __name__ == "__main__":
             for m in st.models:
                 code, msg = v.probe(k, m["id"])
                 print(f"key {ki + 1} | {m['id']}: {'OK' if code == 200 else 'FAILED, HTTP %s: %s' % (code, msg)}")
+    elif a[0] == "monitor":           # py -m fbshare.main monitor   (read-only live window: shots + Gemini chat + status)
+        from .monitor_view import run_window as _monitor_window
+        _monitor_window(Settings().log_dir)
+    elif a[0] == "timelapse":         # py -m fbshare.main timelapse   (stitch the newest run's shots into a GIF)
+        from .timelapse import collect_run_shots, make_gif
+        s = Settings()
+        shots = collect_run_shots(s.log_dir)
+        if not shots:
+            raise SystemExit("لسه مفيش صور متسجلة. شغّل البرنامج الأول وبعدين ارجع هنا.")
+        from datetime import datetime as _dt
+        out = os.path.join(s.log_dir, "timelapse-%s.gif" % _dt.now().strftime("%Y-%m-%d"))
+        make_gif(shots, out)
+        print("اتعمل التسجيل:", out)
     elif a[0] == "set-update-key":     # python -m fbshare.main set-update-key <64-hex PUBLIC key>   (once; the key never comes from an update)
         from . import signing
         key = (a[1] if len(a) > 1 else "").strip()

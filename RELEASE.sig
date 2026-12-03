@@ -2,8 +2,8 @@
  "alg": "ed25519",
  "files": {
   ".gitignore": "a42dbf3eca6e9c852dfdb5741749180dbf4f42f0f1871b718b0671c471281913",
-  "README.md": "c90a4550e2b03f909b09363564f74a0b421f0373722848e5c189948195dee007",
-  "VERSION": "79b9fb49a71869140833837e3a27ae1722a41faf59746519fde5e1346f9dd5b8",
+  "README.md": "c086883966df268e2c73ef760cd0dffd646f71262b4d1079486b19649257d0d7",
+  "VERSION": "5eee6c0c5c6901f5e523f0a434bca4106e1ff7136deb451f982b0bb1a7b13716",
   "config.example.json": "3d1b4f1dff1967b15e0d547b5f5b6f5bbd091ca9e2bc152dd34075f55a414ed2",
   "fbshare/__init__.py": "6521c5d46cfae087c963bd778655d599ea0ed98d8f1d2bc893e096e6f50ca65e",
   "fbshare/calibration.py": "ee87ac400125850c2aec822bbc14db0cd32a1996928775b2b8ec9af4c19b94f2",
@@ -11,21 +11,23 @@
   "fbshare/config.py": "8b901f3bb0cee351d806bf0c4a0a4637bd582cc892b7caae23d7336c4abb9baf",
   "fbshare/db.py": "83711d5838b77856c16af8520c8779dbf5421b70f10c4311b9910ce7e34ac0f8",
   "fbshare/dpi.py": "46601725c1d1b43912603b2b5621a146fefee3ac7560aa980325c82c19e9624f",
-  "fbshare/driver.py": "7f5e9a8ed505294006111e46235e2af89a29561b8880a4af83f0fa29cf0aafbc",
+  "fbshare/driver.py": "64f14e7a2cce52447e651b1d723130794684d2ae20eab35476e898958f253da8",
   "fbshare/human.py": "74cf0d68b2c69f43aea76817c5ff8de6ecc07b8455460917331fc70fb9c612db",
   "fbshare/interact.py": "26ca6abe2843381ba69e77b1254e9d6b46baed09956590df3bf1b5e4f04e5741",
-  "fbshare/main.py": "9370ecfce859842759c8b8b624430d6839e15f6960be0f779e229d23ef2c69d6",
+  "fbshare/main.py": "7189cc1f355138de92caa4e1bb1ca289fea8363c360192dd79bb922dab63378e",
   "fbshare/monitor.py": "df8a239c88fcbd4160a345708e9ebc037f315c63b7d0921ce7c10d48bb00fc90",
+  "fbshare/monitor_view.py": "dc7170e0ebb8f33cd05b2c80213a709d06dcb1e1ddbbeab638403613b1fdf3fe",
   "fbshare/planner.py": "19fe7d86f0bbf1d7b959ef8e60cf1ca681e7b9e3e9ccd5c195cf66af2713f9b5",
   "fbshare/schedule.py": "c37bf9feed7d739515b7d4e72831069f5bd282c7218eb5e617a6676f000404d8",
   "fbshare/secrets_store.py": "4195a757629ccd5d4aa84d5e7985e112197433ead318e59b7442a3307a506262",
   "fbshare/signing.py": "ac88339379ab73fa81c5e1a25123d2e5538963ae60c93e9cdc25329143721be3",
+  "fbshare/timelapse.py": "170391c85dd3da5cc07c05fe2a5f2c1ffaddad5b7463b4b28e6360e3356b8a0b",
   "fbshare/updater.py": "94ed7072af0c7233f8860a15dc2fc1a495930c0a9ab01dc15db18b5127b33fc4",
   "fbshare/variation.py": "fb1b98373d8592430c4bc1d9df1bd2cf9f7d63e2fb8d4841773ce22abad2f7c3",
   "fbshare/vision.py": "7bfb902143032bbbdad94c6c59b4b7f624ee8ab6e0aa834f9103a9ad33e5b532",
   "tests/sim.py": "f019aff7df09f7ebec0ba7e12bcb3962db262ae39c5e2bc9797868bf9310cff4",
-  "tests/test_all.py": "b845ff443e0c6582c0dc2df9d78de9078de24408af6bbc613076b36d655cc083"
+  "tests/test_all.py": "0598f6b7be3825ae18cef0852825c41c720a7370e08fb3f8ed1f133270ee42ab"
  },
- "sig": "6d92f18312fb10b2860cf27d1e48798e8cddea90ab611b9e860199c6b8a7e85f0290e574d2d57925ff0ed33e9c4bd46430263dc27f63e09608fd818c288a910e",
- "version": "3.2.2"
+ "sig": "cce587fae05dba50490317fb8183339883c63d4d6ac909be45fa47a4a6f68298bc90dacf7c365e5f68c3f2072488759468e2049bca0d1ba97ed70aa0f8010706",
+ "version": "3.3.0"
 }

@@ -320,8 +320,12 @@ class Driver:
         except VisionUnavailable as e:
             raise StopRun(f"vision unavailable: {e}")
         st = res.get("page_state", "normal")
-        self.mon.decision_shot(jpeg, task[:20], failure=bool(failure_tag) or st != "normal" or not res.get("found", True) and "Read" not in task[:5],
+        shot = self.mon.decision_shot(jpeg, task[:20], failure=bool(failure_tag) or st != "normal" or not res.get("found", True) and "Read" not in task[:5],
                                has_banner=bool(res.get("banner")))
+        try:
+            self.mon.log(event="vision", task=task, answer=res, conf=res.get("confidence"), state=st, shot=shot, group=self.cur_group)
+        except Exception:
+            pass                                            # the live feed must never break a run
         if st in ("login", "session_expired"):
             raise StopRun("login page / session expired")
         if st in ("blocked", "checkpoint"):
