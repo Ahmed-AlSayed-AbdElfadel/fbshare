@@ -291,7 +291,7 @@ class SimVision:
             x1, y1, x2, y2 = o["bbox"]
             base["text"] = "%s || %s || %d,%d,%d,%d" % (o["kind"], o["label"], x1 + w.rect[0], y1 + w.rect[1], x2 + w.rect[0], y2 + w.rect[1])
             return base
-        if task == D.T_SHARE:
+        if task in (D.T_SHARE, D.T_SHARE_REEL):
             if w.overlay and not getattr(w, "share_ignore_overlay", False):
                 return base                                     # the overlay hides the button: not found
 

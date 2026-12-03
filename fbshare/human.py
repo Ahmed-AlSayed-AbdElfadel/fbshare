@@ -179,14 +179,60 @@ class PyAutoGuiBackend:
         import ctypes
         return ctypes.windll.user32.GetForegroundWindow()
 
-    def _is_own_terminal(self, hwnd):
-        """The window the program was started from (Windows Terminal / console host): it is in front while Ahmed types Enter."""
+    def _console_hwnd(self):
         import ctypes
+        return ctypes.windll.kernel32.GetConsoleWindow()
+
+    def _pid_of(self, hwnd):
+        import ctypes
+        from ctypes import wintypes
+        pid = wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+
+    def _ancestor_pids(self):
+        """Process ids of this program and its parents (python -> py -> shell -> terminal). Empty set when it cannot be read."""
+        import ctypes, os
+        from ctypes import wintypes
+        class PE(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", ctypes.c_wchar * 260)]
+        k = ctypes.windll.kernel32
+        snap = k.CreateToolhelp32Snapshot(2, 0)           # TH32CS_SNAPPROCESS
+        if snap in (0, -1, ctypes.c_void_p(-1).value):
+            return set()
+        parent = {}
         try:
-            if hwnd == ctypes.windll.kernel32.GetConsoleWindow():
+            e = PE()
+            e.dwSize = ctypes.sizeof(PE)
+            ok = k.Process32FirstW(snap, ctypes.byref(e))
+            while ok:
+                parent[e.th32ProcessID] = e.th32ParentProcessID
+                ok = k.Process32NextW(snap, ctypes.byref(e))
+        finally:
+            k.CloseHandle(snap)
+        out, p = set(), os.getpid()
+        while p and p not in out and len(out) < 12:
+            out.add(p)
+            p = parent.get(p, 0)
+        return out
+
+    def _is_own_terminal(self, hwnd):
+        """The window the program was started from: our console handle, or a window of one of our parent processes (the terminal
+        app). Another terminal Ahmed happens to use is NOT ours. If the process chain cannot be read, fall back to the program name."""
+        try:
+            if hwnd == self._console_hwnd():
                 return True
         except Exception:
             pass
+        try:
+            anc = self._ancestor_pids()
+        except Exception:
+            anc = set()
+        if anc:
+            return self._pid_of(hwnd) in anc
         return self._exe_name(hwnd) in self.OWN_TERMINALS
 
     def _chrome_hwnd_ok_name(self, hwnd):

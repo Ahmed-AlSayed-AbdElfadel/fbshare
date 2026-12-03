@@ -35,6 +35,12 @@ T_SHARE = ("Find the SHARE button of the main post: the button labelled \"مشا
            "Do NOT return the like or comment button, a share counter, a share icon inside a video or on a different post. "
            "If there are several Share buttons, choose the one under the main post.")
 
+T_SHARE_REEL = ("This page shows a Facebook REEL (a video in a dark overlay). Next to the video there is a vertical rail of ICON buttons without text: "
+                "like (thumb), comment (speech bubble), SHARE (a curved arrow pointing to the right) and '...' (more), from top to bottom. "
+                "Find the SHARE arrow icon: it is directly BELOW the comment icon. found=true ONLY if you clearly see that arrow icon. "
+                "x,y = centre of that icon button. w,h = width and height of that icon button (always give them). In text put 'share icon'. "
+                "Do NOT return the like, comment or '...' icon, the sound/mute button, the close X, a different reel, or any button in the left column.")
+
 T_OVERLAY = ("Is something covering part of the screen: a Windows notification (toast), a pop-up dialog, a cookie/consent banner, a 'not now' prompt? "
              "found=true ONLY if such an overlay is visible AND it has a close/dismiss control (an X, 'Close', 'Dismiss', 'Not now', 'No thanks', 'إغلاق', 'ليس الآن', 'لاحقا'). "
              "Never choose Facebook's own share dialog (title \"مشاركة مع\", group search, group list, preview, blue \"نشر\"/\"التالي\" buttons) or any control inside the post. "
@@ -84,6 +90,7 @@ class Driver:
         self.last_share_end = 0.0
         self.hard_end = None                # epoch seconds: never start a group after this
         self.stop_reason = None
+        self.cur_page = None
         self.dry_ok = 0                     # dry run: groups that reached the final screen
         self.dry_tries = 0
         self.dry_stop = False               # dry run: enough groups seen, end the run
@@ -413,13 +420,27 @@ class Driver:
         self.sleep(self.rng.uniform(0.6, 1.6))
         self.snap(step)
 
+    REEL_BAD_WORDS = ("like", "comment", "more", "mute", "sound", "volume", "close", "...", "\u2026", "إعجاب", "اعجاب", "تعليق", "المزيد", "كتم", "صوت", "إغلاق")
+
+    def is_reel(self, page):
+        u = (self.post_urls.get(page, "") or "").lower()
+        return "/reel/" in u or "/reels/" in u
+
+    @classmethod
+    def reel_label_ok(cls, text):
+        """Reels have icon-only buttons: an empty label or 'share icon' is fine; a label that names another button is not."""
+        t = (text or "").strip().lower()
+        if any(w in t for w in cls.REEL_BAD_WORDS):
+            return False
+        return t == "" or Driver.share_label_ok(t) or any(w in t for w in ("share", "arrow", "مشاركة", "سهم", "icon"))
+
     @staticmethod
     def share_label_ok(text):
         """The label read on the button must BE Share (it may be followed by a count), not merely contain it."""
         t = re.sub(r"^[^\w]+", "", (text or "").strip().lower())
         return re.match(r"(مشاركة|share)(?!\w)", t) is not None
 
-    def share_box(self, res, scale, off, rect, size):
+    def share_box(self, res, scale, off, rect, size, reel=False):
         """Validate a vision answer for the Share button. Returns (screen_box, None, borderline) or (None, reason, False).
         borderline = valid but close to a limit: the caller then takes a second look."""
         k = self.s.share_region_scale
@@ -431,7 +452,7 @@ class Driver:
         w, h = res.get("w"), res.get("h")
         if not (isinstance(w, (int, float)) and isinstance(h, (int, float))):
             return None, "no button size", False
-        if not self.share_label_ok(res.get("text")):
+        if not (self.reel_label_ok(res.get("text")) if reel else self.share_label_ok(res.get("text"))):
             return None, "label read on the button is not Share (%s)" % (res.get("text") or "")[:20], False
         cx, cy = map_norm(res["x"], res["y"], size, scale, off)
         wpx, hpx = w / 1000.0 * size[0] / scale, h / 1000.0 * size[1] / scale
@@ -443,12 +464,14 @@ class Driver:
         cb = self.calib.box("share")                     # the ACTUAL calibrated size drives the limits (no floor): a neighbour is ~1 width away
         ccx, ccy = cb[0] + cb[2] / 2.0, cb[1] + cb[3] / 2.0
         lim_x, lim_y = self.s.share_max_shift_x * cb[2], self.s.share_max_shift_y * cb[3]
+        if reel:                                         # icon rail: the like/comment/more icons are only ~1.5 icon sizes away, so the limit is much tighter
+            lim_x, lim_y = self.s.reel_max_shift * cb[2], self.s.reel_max_shift * cb[3]
         sx, sy = abs((rx0 + rx1) / 2.0 - ccx), abs((ry0 + ry1) / 2.0 - ccy)
         if sx > lim_x or sy > lim_y:
             return None, "too far from the usual place", False
         if wpx < 0.3 * cb[2] or hpx < 0.3 * cb[3]:
             return None, "found box too small (%dx%d)" % (wpx, hpx), False
-        border = (conf < self.s.share_borderline_confidence or sx > 0.75 * lim_x or sy > 0.75 * lim_y
+        border = reel or (conf < self.s.share_borderline_confidence or sx > 0.75 * lim_x or sy > 0.75 * lim_y
                   or wpx < 0.5 * cb[2] or hpx < 0.5 * cb[3])
         return (cx - wpx / 2.0, cy - hpx / 2.0, wpx, hpx), None, border
 
@@ -459,16 +482,19 @@ class Driver:
         Otherwise: wait 10-15 s once (toast?), then pause for Ahmed. Never a blind click."""
         tries = 0
         waited = False
+        reel = self.is_reel(self.cur_page)
         while True:
             self.need_calib()
             self.wait_unlocked()
-            res, scale, off, rect, size = self.see(T_SHARE)
-            box, why, border = self.share_box(res, scale, off, rect, size)
+            task = T_SHARE_REEL if reel else T_SHARE
+            tol = self.s.reel_second_look_px if reel else self.s.share_second_look_px
+            res, scale, off, rect, size = self.see(task)
+            box, why, border = self.share_box(res, scale, off, rect, size, reel)
             if box is not None and border:
-                res2, scale2, off2, rect2, size2 = self.see(T_SHARE)
-                box2, why2, _ = self.share_box(res2, scale2, off2, rect2, size2)
-                if box2 is None or rect2 != rect or abs((box2[0] + box2[2] / 2) - (box[0] + box[2] / 2)) > self.s.share_second_look_px \
-                        or abs((box2[1] + box2[3] / 2) - (box[1] + box[3] / 2)) > self.s.share_second_look_px:
+                res2, scale2, off2, rect2, size2 = self.see(task)
+                box2, why2, _ = self.share_box(res2, scale2, off2, rect2, size2, reel)
+                if box2 is None or rect2 != rect or abs((box2[0] + box2[2] / 2) - (box[0] + box[2] / 2)) > tol \
+                        or abs((box2[1] + box2[3] / 2) - (box[1] + box[3] / 2)) > tol:
                     box, why = None, "the two looks at the Share button disagree"
                 else:
                     box = box2
@@ -500,6 +526,9 @@ class Driver:
             elif why.startswith("the two looks"):
                 ins = ("مش متأكد من مكان زر \"مشاركة\" (النظرتين اختلفوا)، وماضغطتش حاجة. اعمل رفرش للصفحة (F5) وسيب البوست ظاهر من فوق، "
                        "ومفيش حاجة تتحرك على الشاشة (فيديو شغال أو إعلان).")
+            elif reel:
+                ins = ("مش قادر ألاقي سهم المشاركة في الريل بوضوح (%s) وماضغطتش حاجة. تأكد إن الريل ظاهر كله وأيقونات الجنب (إعجاب، تعليق، سهم المشاركة) ظاهرة، "
+                       "ومفيش إعلان أو إشعار فوقها. لو محتاج اعمل رفرش للصفحة (F5)." % why)
             else:
                 ins = ("مش قادر ألاقي زر \"مشاركة\" بوضوح (%s) وماضغطتش حاجة. تأكد إن البوست ظاهر من فوق وزر \"مشاركة\" تحت البوست ظاهر، "
                        "ومفيش فيديو شغال أو إعلان أو إشعار فوقه. لو محتاج اعمل رفرش للصفحة (F5) أو سكرول لحد ما الزر يظهر." % why)
@@ -524,7 +553,7 @@ class Driver:
         want = self.page_names.get(page)
         if not want or self.identity_page == page:
             return
-        self.click("the profile picture / account menu button at the top right corner of Facebook")
+        self.click("the round profile picture / account menu button in the top corner of the Facebook header (on the left side in an Arabic right-to-left layout, on the right side in an English layout)")
         self.sleep(self.rng.uniform(1.0, 2.0))
         cur = self.read("Read the name of the profile or page that is currently active, shown at the top of the open account menu. Put only the name in text.")
         if norm_name(cur.get("text")) != norm_name(want):
@@ -541,6 +570,7 @@ class Driver:
         now = self.clock()
         base = dict(page=page, post=post_id, group=gid, key=self.post_urls.get(page, ""))
         self.cur_group = gid
+        self.cur_page = page
         self.dismissals = 0
         self.no_recover = False
         self.snap_n = 0

@@ -41,14 +41,15 @@ def load_cfg(path="config.json"):
 
 
 POST_URL_RE = re.compile(r"^https://(www\.|m\.|web\.|mbasic\.)?facebook\.com/\S+$", re.I)
+POST_PATH_RE = re.compile(r"/(posts|reel|reels|videos|video|photo|photos|permalink(\.php)?|story\.php|watch|share|groups/[^/]+/permalink)\b", re.I)
 
 
 def set_post(page, url, path="config.json"):
     """Change one page's post link in config.json: validated, written atomically, the old file kept as config.json.bak."""
     import os
     url = (url or "").strip()
-    if not POST_URL_RE.match(url) or PLACEHOLDER_RE.search(url) or "<" in url or ">" in url:
-        raise SystemExit("That is not a Facebook post link (it must start with https://www.facebook.com/ and have no <...> placeholder). Nothing changed.")
+    if not POST_URL_RE.match(url) or not POST_PATH_RE.search(url) or PLACEHOLDER_RE.search(url) or "<" in url or ">" in url:
+        raise SystemExit("That is not a Facebook post link (it must start with https://www.facebook.com/, point to a post or reel such as /posts/, /reel/ or /share/, and have no <...> placeholder). Nothing changed.")
     try:
         raw = open(path, encoding="utf-8").read()
         cfg = json.loads(raw)

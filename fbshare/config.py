@@ -28,6 +28,8 @@ class Settings:
     share_vision_min_confidence: float = 0.7
     share_region_scale: float = 3.0       # the found Share button must lie inside the calibrated [share] box enlarged this many times
     share_borderline_confidence: float = 0.8   # a valid answer below this (or near a limit) gets a second look
+    reel_max_shift: float = 0.5               # reels: the found icon's centre may differ from the calibrated centre by at most this x the calibrated width / height
+    reel_second_look_px: float = 10.0         # reels: the two looks must agree within this many pixels (the video keeps moving)
     share_second_look_px: float = 6.0          # the two looks must agree on the centre within this many pixels
     overlay_wait_s: Tuple[float, float] = (10.0, 15.0)   # silent wait before pausing Ahmed (toasts dismiss themselves); (0, 0) / () disables
     share_max_shift_x: float = 0.8        # the found button's centre may differ from the calibrated centre by at most this x the calibrated width ...

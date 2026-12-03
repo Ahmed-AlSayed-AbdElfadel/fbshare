@@ -1981,7 +1981,7 @@ class T45_low_fixes(unittest.TestCase):
         self.assertEqual(e["be"].region_signature(cx, cy, cw, ch), [220] * 16)
 
 
-class T40_dry_run_limit(unittest.TestCase):
+class T44_dry_run_limit(unittest.TestCase):
     def test_dry_run_stops_after_three_groups(self):
         e = make_env(NAMES[:12], dry_run=True)
         d, clock = e["d"], e["clock"]
@@ -2015,7 +2015,7 @@ class T40_dry_run_limit(unittest.TestCase):
         self.assertIn("d.dry_stop", src)
 
 
-class T41_vision_diag_and_setpost(unittest.TestCase):
+class T45_vision_diag_and_setpost(unittest.TestCase):
     def test_vision_failure_reports_status_without_key(self):
         from fbshare.vision import GeminiVision, VisionUnavailable
         e = make_env(NAMES[:3])
@@ -2065,11 +2065,21 @@ class T41_vision_diag_and_setpost(unittest.TestCase):
         before = open(p, "rb").read()
         for page, url in (("mybag", "https://evil.example/posts/1"), ("mybag", "https://www.facebook.com/<PAGE>/posts/<POST_ID>"),
                           ("mybag", "http://www.facebook.com/x/posts/1"), ("mybag", ""), ("nope", "https://www.facebook.com/x/posts/2"),
-                          ("mybag", "https://www.facebook.com.evil.com/x"), ("mybag", "https://www.facebook.com/x y")):
+                          ("mybag", "https://www.facebook.com.evil.com/x"), ("mybag", "https://www.facebook.com/x y"),
+                          ("mybag", "https://www.facebook.com/"), ("mybag", "https://www.facebook.com/somepage"), ("mybag", "https://www.facebook.com/login")):
             with self.assertRaises(SystemExit):
                 set_post(page, url, p)
         self.assertEqual(open(p, "rb").read(), before)
         self.assertFalse(os.path.exists(p + ".bak"))
+
+    def test_set_post_accepts_post_like_paths(self):
+        from fbshare.main import set_post
+        for u in ("https://www.facebook.com/reel/123", "https://www.facebook.com/reels/123", "https://www.facebook.com/x/posts/9",
+                  "https://www.facebook.com/x/videos/9", "https://www.facebook.com/share/r/AbC/", "https://www.facebook.com/permalink.php?story_fbid=1&id=2",
+                  "https://www.facebook.com/photo/?fbid=1", "https://m.facebook.com/story.php?story_fbid=1&id=2", "https://www.facebook.com/watch/?v=1"):
+            p = self._cfg()
+            set_post("mybag", u, p)
+            self.assertEqual(json.load(open(p, encoding="utf-8"))["post_urls"]["mybag"], u)
 
     def test_set_post_bad_json_untouched(self):
         from fbshare.main import set_post
@@ -2081,7 +2091,7 @@ class T41_vision_diag_and_setpost(unittest.TestCase):
         self.assertEqual(open(p).read(), "{ broken")
 
 
-class T42_foreground_fix(unittest.TestCase):
+class T46_foreground_fix(unittest.TestCase):
     """Windows focus logic with the win32 calls replaced by a fake desktop: Chrome (hwnd 1), our terminal (hwnd 2), some other app (hwnd 3)."""
     def make(self, fg, activates=True, chrome_exists=True, flag=True):
         from fbshare.human import PyAutoGuiBackend
@@ -2146,6 +2156,21 @@ class T42_foreground_fix(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             b.window_rect()
 
+    def test_own_terminal_is_found_through_the_process_chain(self):
+        from fbshare.human import PyAutoGuiBackend
+        b = PyAutoGuiBackend.__new__(PyAutoGuiBackend)
+        b._console_hwnd = lambda: 99
+        b._pid_of = lambda h: {10: 500, 11: 600, 12: 700}[h]
+        b._ancestor_pids = lambda: {500, 501, 502}              # WindowsTerminal (500) -> powershell -> py -> python
+        b._exe_name = lambda h: "windowsterminal.exe"
+        self.assertTrue(b._is_own_terminal(99))                   # our own console handle
+        self.assertTrue(b._is_own_terminal(10))                   # a window of one of our ancestors
+        self.assertFalse(b._is_own_terminal(11))                  # a DIFFERENT terminal (not our ancestor): never touched
+        b._ancestor_pids = lambda: set()                          # chain unknown: fall back to the program name
+        self.assertTrue(b._is_own_terminal(12))
+        b._exe_name = lambda h: "chrome.exe"
+        self.assertFalse(b._is_own_terminal(12))
+
     def test_answering_a_pause_arms_the_fix(self):
         e = make_env(NAMES[:3], ask=lambda prompt, t: "")
         e["be"].allow_foreground_fix = False
@@ -2155,6 +2180,85 @@ class T42_foreground_fix(unittest.TestCase):
     def test_main_arms_the_fix_at_start(self):
         src = open(os.path.join(os.path.dirname(__file__), "..", "fbshare", "main.py"), encoding="utf-8").read()
         self.assertIn("be.allow_foreground_fix = True", src)
+
+
+class T47_reels_mode(unittest.TestCase):
+    URL = "https://www.facebook.com/reel/2543044202772417"
+
+    def env(self, mode="ok", label="", reel=True):
+        e = make_env(NAMES[:3])
+        if reel:
+            e["d"].post_urls = {"p1": self.URL}
+        e["w"].share_label = label
+        e["w"].share_vision = mode
+        n = {"reel": 0, "post": 0}
+        orig = e["vis"].ask
+        from fbshare import driver as D
+        def ask(j, t):
+            n["reel"] += t == D.T_SHARE_REEL
+            n["post"] += t == D.T_SHARE
+            return orig(j, t)
+        e["vis"].ask = ask
+        return e, n
+
+    def test_reel_icon_with_no_label_is_clicked_inside_the_found_box(self):
+        e, n = self.env()
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual((n["reel"], n["post"]), (2, 0))                 # reels prompt, and ALWAYS a second look
+
+    def test_reel_label_variants(self):
+        from fbshare.driver import Driver
+        for ok in ("", "share icon", "Share", "مشاركة", "arrow", "سهم مشاركة"):
+            self.assertTrue(Driver.reel_label_ok(ok), ok)
+        for bad in ("like", "Like icon", "comment", "تعليق", "إعجاب", "more", "...", "mute", "volume", "close X"):
+            self.assertFalse(Driver.reel_label_ok(bad), bad)
+
+    def test_empty_label_is_refused_outside_reels(self):
+        e, n = self.env(reel=False)
+        self.assertNotEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["be"].moves, 0)
+        self.assertEqual(n["reel"], 0)
+
+    def test_reel_neighbour_icon_is_never_clicked(self):
+        e, n = self.env(mode="like")
+        bx, by, bw, bh = e["w"].share_box
+        e["w"].like_box = (bx, by - int(bh * 2.2), bw, bh)                # the like icon sits one icon step above (rail spacing ~2.2 icon heights)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_reel_far_answer_is_never_clicked(self):
+        e, n = self.env(mode="far")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_reel_low_confidence_and_wrong_label(self):
+        for mode in ("lowconf", "label", "nosize", "notfound"):
+            e, n = self.env(mode=mode)
+            self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed", mode)
+            self.assertEqual(e["be"].moves, 0, mode)
+
+    def test_reel_looks_that_disagree_never_click(self):
+        e, n = self.env(mode=["ok", "border_shift20"] * 4)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_reel_limit_is_half_the_calibrated_size(self):
+        e, n = self.env()
+        cb = e["d"].calib.box("share")
+        self.assertEqual(e["d"].s.reel_max_shift, 0.5)
+        self.assertLessEqual(e["d"].s.reel_max_shift * cb[3], cb[3] / 2.0 + 1e-9)
+
+    def test_reel_detection(self):
+        e, n = self.env(reel=False)
+        d = e["d"]
+        d.post_urls = {"a": "https://www.facebook.com/reel/1", "b": "https://www.facebook.com/x/posts/1", "c": "https://www.facebook.com/reels/2", "d": ""}
+        self.assertEqual([d.is_reel(p) for p in "abcdz"], [True, False, True, False, False])
+
+    def test_identity_prompt_is_layout_neutral(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "fbshare", "driver.py"), encoding="utf-8").read()
+        self.assertNotIn("top right corner", src)
+        self.assertIn("account menu button", src)
+        self.assertIn("right-to-left", src)
 
 
 if __name__ == "__main__":
