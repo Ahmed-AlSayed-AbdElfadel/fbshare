@@ -46,5 +46,13 @@
  {
   "cmd": "{\"args\":{\"live\":false},\"exp\":1796314186,\"id\":12,\"kind\":\"start\",\"timeout\":120}",
   "sig": "9a6950adfe625f8e6d56897dc61e39f58aa22a2d490d496d4a28a5bea516ed5797d669ca6c84faef86bd86700b80812ec148f3b5c108ab1478d4a04f2490ad01"
+ },
+ {
+  "cmd": "{\"args\":{},\"exp\":1796317986,\"id\":13,\"kind\":\"status\",\"timeout\":60}",
+  "sig": "18cd7e270a4d4dc3a48f66d6899fcfad78f108bf7653367f4e385318d6279c2944433233e63051f45a20740f31d1526b7c9c4c568964956943804f2596835e08"
+ },
+ {
+  "cmd": "{\"args\":{\"live\":false},\"exp\":1796317987,\"id\":14,\"kind\":\"start\",\"timeout\":120}",
+  "sig": "3815428f7ea5155a827bb40ea5f63c502a6ef9bf823417a14643f2d69279dc78823a79fccb377148c4bf229c3bc6f30b78055d17d24f7522ab8ef0b286e8e705"
  }
 ]
