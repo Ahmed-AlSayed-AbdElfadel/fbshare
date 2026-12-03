@@ -844,6 +844,13 @@ class Driver:
         self._flush_focus()
         self.mon.log(event="bootstrap", result=res, group=self.cur_group)
         if res != "launched":
+            if res == "exists":                         # an already-open Chrome must be on the primary screen too
+                any_rect = getattr(self.b, "chrome_rect_any", None)
+                if any_rect is not None:
+                    try:
+                        self._check_primary_screen(any_rect())
+                    except RuntimeError:
+                        pass                            # minimised/hidden: the normal foreground gates will handle it
             return
         r = None
         deadline = self.clock() + 90                # a fresh window can take a while on a slow machine
@@ -859,22 +866,28 @@ class Driver:
             return                                  # no window showed up: the normal chrome_not_active pause handles it
         self._check_primary_screen(r)
 
+    @staticmethod
+    def _rect_on_primary(r, primary, tolerance=16):
+        """The WHOLE window inside the primary screen (a maximized window overhangs by ~8 px, hence the tolerance).
+        Centre-only is not enough: a window straddling the edge would leak the second monitor into every shot."""
+        pl, pt, pw, ph = primary
+        l, t, w, h = r
+        return l >= pl - tolerance and t >= pt - tolerance and l + w <= pl + pw + tolerance and t + h <= pt + ph + tolerance
+
     def _check_primary_screen(self, r):
-        """Chrome must sit on the primary monitor (screenshots and calibration assume it). One pause to move it, then stop."""
+        """Chrome must sit wholly on the primary monitor (screenshots and calibration assume it). One pause to move it, then stop."""
         primary = getattr(self.b, "primary_screen", None)
         if primary is None:
             return
         pl, pt, pw, ph = primary()
-        cx, cy = r[0] + r[2] / 2.0, r[1] + r[3] / 2.0
-        if pl <= cx < pl + pw and pt <= cy < pt + ph:
+        if self._rect_on_primary(r, (pl, pt, pw, ph)):
             return
         self.mon.log(event="chrome_not_primary", rect=[round(v) for v in r], primary=[pl, pt, pw, ph], group=self.cur_group)
         self.recover("chrome_not_primary",
                      "كروم اتفتح على شاشة تانية مش شاشة اللابتوب. حرّك نافذة كروم لشاشة اللابتوب (اسحبها من شريط العنوان فوق لحد ما تيجي على شاشة اللابتوب)، وبعدين اضغط Enter.",
                      StopRun("Chrome is not on the primary screen"), "window")
         r2 = self.rect()
-        cx, cy = r2[0] + r2[2] / 2.0, r2[1] + r2[3] / 2.0
-        if not (pl <= cx < pl + pw and pt <= cy < pt + ph):
+        if not self._rect_on_primary(r2, (pl, pt, pw, ph)):
             raise StopRun("Chrome is not on the primary screen")
 
     def run_window(self, sessions, window_end_ts):

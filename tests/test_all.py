@@ -1830,6 +1830,31 @@ class T45_cold_start_bootstrap(unittest.TestCase):
         self.assertNotIn("اللي قدام دلوقتي", "\n".join(lines))
 
 
+    def test_existing_chrome_off_primary_pauses_too(self):
+        asks = []
+        def ask(p, t):
+            asks.append(1)
+            e["w"].chrome_off_primary = False
+            return ""
+        e = make_env(NAMES[:3], ask=ask)
+        e["w"].chrome_off_primary = True                                # Chrome was ALREADY open on the external monitor
+        self.runw(e)
+        self.assertEqual(asks, [1])
+        self.assertEqual(e["w"].posted_log, [NAMES[0]])
+        self.assertIn("chrome_not_primary", self.events(e))
+
+    def test_window_straddling_the_primary_edge_pauses(self):
+        asks = []
+        def ask(p, t):
+            asks.append(1)
+            e["w"].chrome_rect_override = None                          # he moved it fully onto the laptop screen
+            return ""
+        e = make_env(NAMES[:3], ask=ask)
+        e["w"].chrome_rect_override = (500, 100, 1200, 900)             # centre on primary, right edge hanging off it
+        self.runw(e)
+        self.assertEqual(asks, [1])                                     # a straddling window leaks the other monitor into shots
+        self.assertEqual(e["w"].posted_log, [NAMES[0]])
+
     def test_vision_not_found_retries_before_failing(self):
         e = make_env(NAMES[:3])
         before = e["vis"].calls

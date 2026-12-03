@@ -91,6 +91,7 @@ class World:
         self.launch_appears_after = 1   # window_rect polls until the launched window shows up
         self.launch_appear_polls = 0
         self.foreground_app = None      # e.g. "whatsapp.root.exe#123": who holds the foreground for the pause text
+        self.chrome_rect_override = None  # a fixed window rect (e.g. straddling the primary edge)
 
 
 def box_at(w, x, y):
@@ -159,6 +160,15 @@ class SimBackend:
     def describe_foreground(self):
         return self.w.foreground_app or "unknown"
 
+    def chrome_rect_any(self):
+        if self.w.chrome_absent:
+            raise RuntimeError("no visible Chrome window found")
+        if self.w.chrome_rect_override:
+            return self.w.chrome_rect_override
+        if self.w.chrome_off_primary:
+            return (2000, 100, 1200, 900)
+        return self.w.rect
+
     def window_rect(self):
         if self.w.chrome_absent:
             if self.w.launch_appear_polls > 0:
@@ -172,6 +182,8 @@ class SimBackend:
         self.w.rect_calls += 1
         if self.w.move_rect_after_n_calls and self.w.rect_calls == self.w.move_rect_after_n_calls:
             self.w.rect = (50, 40, 1200, 900)
+        if self.w.chrome_rect_override:
+            return self.w.chrome_rect_override
         if self.w.chrome_off_primary:
             return (2000, 100, 1200, 900)
         return self.w.rect

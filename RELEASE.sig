@@ -3,7 +3,7 @@
  "files": {
   ".gitignore": "a42dbf3eca6e9c852dfdb5741749180dbf4f42f0f1871b718b0671c471281913",
   "README.md": "c90a4550e2b03f909b09363564f74a0b421f0373722848e5c189948195dee007",
-  "VERSION": "3822728783049fc2f22a56d1ee74d62352c49fbf81c6b54b50830d6f61c3af22",
+  "VERSION": "79b9fb49a71869140833837e3a27ae1722a41faf59746519fde5e1346f9dd5b8",
   "config.example.json": "3d1b4f1dff1967b15e0d547b5f5b6f5bbd091ca9e2bc152dd34075f55a414ed2",
   "fbshare/__init__.py": "6521c5d46cfae087c963bd778655d599ea0ed98d8f1d2bc893e096e6f50ca65e",
   "fbshare/calibration.py": "ee87ac400125850c2aec822bbc14db0cd32a1996928775b2b8ec9af4c19b94f2",
@@ -11,7 +11,7 @@
   "fbshare/config.py": "8b901f3bb0cee351d806bf0c4a0a4637bd582cc892b7caae23d7336c4abb9baf",
   "fbshare/db.py": "83711d5838b77856c16af8520c8779dbf5421b70f10c4311b9910ce7e34ac0f8",
   "fbshare/dpi.py": "46601725c1d1b43912603b2b5621a146fefee3ac7560aa980325c82c19e9624f",
-  "fbshare/driver.py": "e5a4d710894a851dc44abfc6ec1f750b8b442183982fa061820f144a63c0f88d",
+  "fbshare/driver.py": "7f5e9a8ed505294006111e46235e2af89a29561b8880a4af83f0fa29cf0aafbc",
   "fbshare/human.py": "74cf0d68b2c69f43aea76817c5ff8de6ecc07b8455460917331fc70fb9c612db",
   "fbshare/interact.py": "26ca6abe2843381ba69e77b1254e9d6b46baed09956590df3bf1b5e4f04e5741",
   "fbshare/main.py": "9370ecfce859842759c8b8b624430d6839e15f6960be0f779e229d23ef2c69d6",
@@ -23,9 +23,9 @@
   "fbshare/updater.py": "94ed7072af0c7233f8860a15dc2fc1a495930c0a9ab01dc15db18b5127b33fc4",
   "fbshare/variation.py": "fb1b98373d8592430c4bc1d9df1bd2cf9f7d63e2fb8d4841773ce22abad2f7c3",
   "fbshare/vision.py": "7bfb902143032bbbdad94c6c59b4b7f624ee8ab6e0aa834f9103a9ad33e5b532",
-  "tests/sim.py": "5466a8a943b421715ace9526830258ae93e6d9b9874634e6eca36ec993f16b0b",
-  "tests/test_all.py": "793e79afdaa5a37d2702acbdadb0809da4822be65c297497a2a148a7b91f4efe"
+  "tests/sim.py": "f019aff7df09f7ebec0ba7e12bcb3962db262ae39c5e2bc9797868bf9310cff4",
+  "tests/test_all.py": "b845ff443e0c6582c0dc2df9d78de9078de24408af6bbc613076b36d655cc083"
  },
- "sig": "90a98e666bb7f8120eb94cf9bfbec2ef9d7ce1ef1bec89b40bb0c0ac941d18b762614d1a40e86e98eed626b69ba99d7045e203aac1da15dc0b37f647e8d92c0b",
- "version": "3.2.1"
+ "sig": "6d92f18312fb10b2860cf27d1e48798e8cddea90ab611b9e860199c6b8a7e85f0290e574d2d57925ff0ed33e9c4bd46430263dc27f63e09608fd818c288a910e",
+ "version": "3.2.2"
 }
