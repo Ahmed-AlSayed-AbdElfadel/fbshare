@@ -140,6 +140,8 @@ class Driver:
                 raise StopRun(f"nobody answered the pause for {self.s.recovery_timeout_min} minutes")
             a = ans.strip().lower()
             if a == "":
+                if hasattr(self.b, "allow_foreground_fix"):
+                    self.b.allow_foreground_fix = True        # Enter was typed in our own terminal: the next check may bring Chrome to the front
                 self.sleep(self.rng.uniform(1.5, 3.0))
                 return
             if a in ("q", "وقف"):

@@ -2081,5 +2081,81 @@ class T41_vision_diag_and_setpost(unittest.TestCase):
         self.assertEqual(open(p).read(), "{ broken")
 
 
+class T42_foreground_fix(unittest.TestCase):
+    """Windows focus logic with the win32 calls replaced by a fake desktop: Chrome (hwnd 1), our terminal (hwnd 2), some other app (hwnd 3)."""
+    def make(self, fg, activates=True, chrome_exists=True, flag=True):
+        from fbshare.human import PyAutoGuiBackend
+        b = PyAutoGuiBackend.__new__(PyAutoGuiBackend)
+        st = {"fg": fg, "activated": []}
+        b._fg = lambda: st["fg"]
+        b._chrome_hwnd_ok = lambda h: h == 1
+        b._is_own_terminal = lambda h: h == 2
+        b._find_chrome = lambda: 1 if chrome_exists else None
+        def act(h):
+            st["activated"].append(h)
+            if activates:
+                st["fg"] = h
+        b._activate = act
+        b._rect_of = lambda h: (0, 0, 1000, 700)
+        b.allow_foreground_fix = flag
+        import fbshare.human as H
+        self._sleep = H.time.sleep
+        H.time.sleep = lambda x: None
+        self.addCleanup(lambda: setattr(H.time, "sleep", self._sleep))
+        return b, st
+
+    def test_chrome_in_front_is_fine_and_activates_nothing(self):
+        b, st = self.make(1)
+        self.assertEqual(b.window_rect(), (0, 0, 1000, 700))
+        self.assertEqual(st["activated"], [])
+
+    def test_own_terminal_in_front_brings_chrome_forward_once(self):
+        b, st = self.make(2)
+        self.assertEqual(b.window_rect(), (0, 0, 1000, 700))
+        self.assertEqual(st["activated"], [1])
+        self.assertFalse(b.allow_foreground_fix)
+        st["fg"] = 2                                              # the terminal is in front again: now the pause must come back
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+
+    def test_other_app_in_front_is_never_overridden(self):
+        b, st = self.make(3)
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+        self.assertEqual(st["activated"], [])
+
+    def test_terminal_without_the_flag_still_refuses(self):
+        b, st = self.make(2, flag=False)
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+        self.assertEqual(st["activated"], [])
+
+    def test_activation_that_fails_still_refuses(self):
+        b, st = self.make(2, activates=False)
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+        self.assertTrue(b.allow_foreground_fix)                   # may be tried again on the next check
+
+    def test_no_chrome_window_at_all_refuses(self):
+        b, st = self.make(2, chrome_exists=False)
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+
+    def test_no_foreground_window_refuses(self):
+        b, st = self.make(0)
+        with self.assertRaises(RuntimeError):
+            b.window_rect()
+
+    def test_answering_a_pause_arms_the_fix(self):
+        e = make_env(NAMES[:3], ask=lambda prompt, t: "")
+        e["be"].allow_foreground_fix = False
+        e["d"].recover("chrome_not_active", "x", StopRun("x"), "window")
+        self.assertTrue(e["be"].allow_foreground_fix)
+
+    def test_main_arms_the_fix_at_start(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "fbshare", "main.py"), encoding="utf-8").read()
+        self.assertIn("be.allow_foreground_fix = True", src)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

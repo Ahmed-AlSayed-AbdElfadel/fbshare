@@ -181,6 +181,7 @@ def run(live=False):
     mon = Monitor(s.log_dir, s, shrink=pillow_shrink(s.monitor_width, s.monitor_quality))
     vis = GeminiVision(db, s, secrets_store.load_keys)
     be = PyAutoGuiBackend(rng)
+    be.allow_foreground_fix = True        # started from our own terminal: the first check may bring Chrome to the front
     cooldown = db.get_meta("cooldown_until")
     if cooldown and time.time() < float(cooldown):
         print("In cooldown after a block until", datetime.fromtimestamp(float(cooldown))); return

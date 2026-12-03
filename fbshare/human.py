@@ -160,19 +160,95 @@ class PyAutoGuiBackend:
         k.CloseHandle(h)
         return bool(ok and buf.value.lower().endswith("chrome.exe"))
 
-    def window_rect(self):
-        """Chrome window (left, top, width, height). Raises if Chrome is not the active window."""
+    OWN_TERMINALS = ("windowsterminal.exe", "conhost.exe", "openconsole.exe", "powershell.exe", "pwsh.exe", "cmd.exe", "wt.exe")
+
+    def _exe_name(self, hwnd):
+        import ctypes
+        from ctypes import wintypes
+        u, k = ctypes.windll.user32, ctypes.windll.kernel32
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        h = k.OpenProcess(0x1000, False, pid.value)
+        buf = ctypes.create_unicode_buffer(520)
+        n = wintypes.DWORD(520)
+        ok = k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n))
+        k.CloseHandle(h)
+        return (buf.value.lower().replace("\\", "/").split("/")[-1]) if ok else ""
+
+    def _fg(self):
+        import ctypes
+        return ctypes.windll.user32.GetForegroundWindow()
+
+    def _is_own_terminal(self, hwnd):
+        """The window the program was started from (Windows Terminal / console host): it is in front while Ahmed types Enter."""
+        import ctypes
+        try:
+            if hwnd == ctypes.windll.kernel32.GetConsoleWindow():
+                return True
+        except Exception:
+            pass
+        return self._exe_name(hwnd) in self.OWN_TERMINALS
+
+    def _chrome_hwnd_ok_name(self, hwnd):
+        return self._chrome_hwnd_ok(hwnd)
+
+    def _find_chrome(self):
+        """Largest visible, not minimised Chrome window (or a minimised one as a last choice), as a handle; None if there is none."""
         import ctypes
         from ctypes import wintypes
         u = ctypes.windll.user32
-        hwnd = u.GetForegroundWindow()
+        found = []
+        proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def cb(hwnd, _):
+            if u.IsWindowVisible(hwnd) and self._chrome_hwnd_ok(hwnd):
+                r = wintypes.RECT()
+                u.GetWindowRect(hwnd, ctypes.byref(r))
+                w, h = r.right - r.left, r.bottom - r.top
+                if (w > 300 and h > 300) or u.IsIconic(hwnd):
+                    found.append((0 if u.IsIconic(hwnd) else 1, w * h, hwnd))
+            return True
+        u.EnumWindows(proto(cb), 0)
+        return max(found)[2] if found else None
+
+    def _activate(self, hwnd):
+        """Bring a window to the front. Allowed by Windows right after the user typed in OUR console."""
+        import ctypes
+        u = ctypes.windll.user32
+        if u.IsIconic(hwnd):
+            u.ShowWindow(hwnd, 9)                      # SW_RESTORE
+        u.keybd_event(0x12, 0, 0, 0)                   # a tap on Alt lifts Windows' foreground lock
+        u.keybd_event(0x12, 0, 2, 0)
+        u.SetForegroundWindow(hwnd)
+
+    def _rect_of(self, hwnd):
+        import ctypes
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r))
+        return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+
+    allow_foreground_fix = False
+
+    def window_rect(self):
+        """Chrome window (left, top, width, height). Raises if Chrome is not the active window.
+        One exception, never a click on another window: when our OWN terminal is in front (Ahmed just pressed Enter there, or the
+        program was just started from it) and allow_foreground_fix is set, Chrome is brought to the front first and checked again."""
+        hwnd = self._fg()
         if not hwnd:
             raise RuntimeError("no foreground window")
         if not self._chrome_hwnd_ok(hwnd):
-            raise RuntimeError("Chrome is not the foreground window")
-        r = wintypes.RECT()
-        u.GetWindowRect(hwnd, ctypes.byref(r))
-        return (r.left, r.top, r.right - r.left, r.bottom - r.top)
+            if not (self.allow_foreground_fix and self._is_own_terminal(hwnd)):
+                raise RuntimeError("Chrome is not the foreground window")
+            ch = self._find_chrome()
+            if ch is None:
+                raise RuntimeError("Chrome is not the foreground window")
+            self._activate(ch)
+            time.sleep(0.5)
+            hwnd = self._fg()
+            if not hwnd or not self._chrome_hwnd_ok(hwnd):
+                raise RuntimeError("Chrome is not the foreground window")
+        self.allow_foreground_fix = False                # used once: the next time Chrome is not in front, the pause comes back
+        return self._rect_of(hwnd)
 
     def chrome_rect_any(self):
         """Largest visible Chrome window even when it is not in front (used by calibrate, where the terminal is in front)."""
