@@ -68,6 +68,11 @@ class Settings:
     recording_chunk_seconds: float = 5.0    # ... packed into one small GIF every 5 seconds
     recording_width: int = 720
     recording_max_mb: float = 300.0         # oldest chunks are deleted above this size
+    bridge_poll_seconds: float = 20.0       # v3.4.0 remote command bridge: how often it looks for a signed command
+    bridge_update_minutes: float = 30.0
+    bridge_default_timeout: int = 120
+    bridge_max_timeout: int = 900
+    recording_heartbeat_every: float = 60.0     # v3.4.0: when nothing at all went to the group for this long, send one short status line (silence = really silence)
     recording_transcript_every: float = 180.0   # seconds between transcript snapshots sent to Telegram
     telegram_chat_id: str = "-5515055082"   # the monitoring group; the bot token is NOT here (see set-telegram-token)
     dryrun_dir: str = "dryrun_shots"

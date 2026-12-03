@@ -505,6 +505,33 @@ if __name__ == "__main__":
                 save_chat_id(good)
                 print("اتحفظ رقم الجروب الصح ف config.json.")
             print("ok")
+    elif a[0] == "bridge":             # the always-on remote command bridge (signed commands only)
+        from . import bridge as _b
+        _b.build(root).loop()
+    elif a[0] == "bridge-install":
+        from . import bridge as _b
+        for p in _b.install(root):
+            print("اتكتب:", p)
+        print("من دلوقتي: لما تفتح اللابتوب ويندوز هيشغل الـ bridge و fbshare (تجربة dry بس) لوحدهم. لو حبيت --live بعدين نعمل ملف autostart_live.flag.")
+    elif a[0] == "bridge-uninstall":
+        from . import bridge as _b
+        print("اتمسح:", _b.uninstall() or "مفيش حاجة")
+    elif a[0] == "set-cmd-key":        # python -m fbshare.main set-cmd-key <64-hex PUBLIC command key>  (once; no update can write it)
+        from . import signing
+        key = (a[1] if len(a) > 1 else "").strip()
+        if not signing.HEX64.match(key):
+            raise SystemExit("usage: set-cmd-key <64 hex characters of the PUBLIC command key>")
+        with open(os.path.join(root, "cmd_key.pub"), "w", encoding="utf-8") as f:
+            f.write(key.lower() + "\n")
+        print("command key saved. أي أمر لازم يتوقع بالمفتاح ده.")
+    elif a[0] == "set-github-token":   # optional: lets the bridge also write results/<id>.json to the repo. Never in chat.
+        import getpass
+        from . import bridge as _b
+        t = getpass.getpass("Paste the GitHub token (hidden), then Enter: ").strip()
+        if len(t) < 20:
+            raise SystemExit("مش شكل توكن. مفيش حاجة اتحفظت.")
+        secrets_store.save_key(t, path=_b.GITHUB_FILE)
+        print("Saved (encrypted for this Windows user).")
     elif a[0] == "set-update-key":     # python -m fbshare.main set-update-key <64-hex PUBLIC key>   (once; the key never comes from an update)
         from . import signing
         key = (a[1] if len(a) > 1 else "").strip()

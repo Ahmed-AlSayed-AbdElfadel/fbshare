@@ -3890,5 +3890,220 @@ class T_selfrestart(unittest.TestCase):
         self.assertEqual(seen["env"]["FBSHARE_RESUME"], "{}"); self.assertEqual(seen["env"]["FBSHARE_JUST_UPDATED"], "1")
 
 
+
+class T_bridge(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from fbshare import bridge as B, signing
+        self.B, self.signing = B, signing
+        self.root = tempfile.mkdtemp()
+        self.seed = os.urandom(32)
+        self.pub = signing.public_key(self.seed).hex()
+        open(os.path.join(self.root, "VERSION"), "w").write("3.4.0")
+        open(os.path.join(self.root, "cmd_key.pub"), "w").write(self.pub)
+        self.texts, self.docs, self.queue, self.pids_ = [], [], [], []
+        self.spawned = []
+
+    def mk(self, **kw):
+        B = self.B
+        def http(url, hdr):
+            return 200, json.dumps(self.queue).encode(), "etag1"
+        kw.setdefault("pids", lambda: list(self.pids_))
+        kw.setdefault("spawn", lambda live: self.spawned.append(live) or 4242)
+        return B.Bridge(self.root, {"update": {"repo": "o/r"}}, None, send_text=self.texts.append, send_document=lambda p, c: self.docs.append(p),
+                        http_get=http, sleep=lambda s: None, **kw)
+
+    def cmd(self, id_, kind, args=None, exp=None, timeout=5, seed=None):
+        return self.B.sign_command(seed or self.seed, {"id": id_, "exp": exp or int(time.time()) + 600, "kind": kind, "args": args or {}, "timeout": timeout})
+
+    def test_verify_rejects_forged_expired_malformed_and_update_signature(self):
+        B = self.B
+        e = self.cmd(1, "status")
+        self.assertEqual(B.verify_command(self.pub, e)["kind"], "status")
+        other = os.urandom(32)
+        with self.assertRaises(ValueError): B.verify_command(self.pub, self.cmd(1, "status", seed=other))       # forged: wrong key
+        t = dict(e); t["cmd"] = e["cmd"].replace("status", "ps")
+        with self.assertRaises(ValueError): B.verify_command(self.pub, t)                                          # tampered after signing
+        with self.assertRaises(ValueError): B.verify_command(self.pub, self.cmd(1, "status", exp=int(time.time()) - 5))
+        with self.assertRaises(ValueError): B.verify_command(self.pub, {"cmd": "x"})
+        with self.assertRaises(ValueError): B.verify_command(self.pub, "garbage")
+        with self.assertRaises(ValueError): B.verify_command("", e)
+        # the SAME key signing in the update domain (release message) can never pass as a command
+        raw = e["cmd"].encode()
+        rel = self.signing.sign(self.seed, self.signing.MAGIC + raw).hex()
+        with self.assertRaises(ValueError): B.verify_command(self.pub, {"cmd": e["cmd"], "sig": rel})
+
+    def test_forged_unsigned_garbage_never_run_and_reported_once(self):
+        self.queue[:] = [self.cmd(1, "ps", {"cmd": "echo PWNED > pwned.txt"}, seed=os.urandom(32)), {"cmd": "echo hi"}, "junk", {"nope": 1}]
+        b = self.mk()
+        self.assertEqual(b.poll(), 0)
+        n = len(self.texts)
+        self.assertGreaterEqual(n, 3)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "pwned.txt")))
+        self.assertFalse(any("PWNED" in x for x in self.texts))              # content is never echoed
+        b.poll(); self.assertEqual(len(self.texts), n)                        # same junk is reported once
+        self.assertEqual(b.state.get("last_id", 0), 0)
+
+    def test_no_key_no_execution(self):
+        os.remove(os.path.join(self.root, "cmd_key.pub"))
+        self.queue[:] = [self.cmd(1, "status")]
+        b = self.mk(); b.poll(); b.poll()
+        self.assertEqual(len(self.texts), 1); self.assertEqual(b.state.get("last_id", 0), 0)
+
+    def test_valid_ps_runs_reports_and_replay_and_reboot_resume(self):
+        self.queue[:] = [self.cmd(5, "ps", {"cmd": "echo hello; echo err 1>&2; exit 3"})]
+        b = self.mk()
+        self.assertEqual(b.poll(), 1)
+        joined = "\n".join(self.texts)
+        self.assertIn("hello", joined); self.assertIn("err", joined); self.assertIn("exit=3", joined); self.assertIn("FAILED", joined)
+        self.assertEqual(b.poll(), 0)                                          # same id again: ignored
+        b2 = self.mk()                                                         # "reboot": new process, same state file
+        self.assertEqual(b2.state["last_id"], 5)
+        self.queue.append(self.cmd(6, "ps", {"cmd": "echo second"}))
+        self.texts.clear()
+        self.assertEqual(b2.poll(), 1)                                         # only the NEW one runs
+        self.assertIn("second", "\n".join(self.texts)); self.assertNotIn("hello", "\n".join(self.texts))
+
+    def test_id_is_saved_before_running(self):
+        b = self.mk()
+        b.do_ps = lambda a, t: (_ for _ in ()).throw(RuntimeError("boom"))
+        b.execute({"id": 9, "kind": "ps", "args": {"cmd": "x"}})
+        self.assertEqual(json.load(open(os.path.join(self.root, "bridge_state.json")))["last_id"], 9)
+
+    def test_older_id_than_executed_is_ignored(self):
+        self.queue[:] = [self.cmd(7, "status"), self.cmd(3, "status")]
+        b = self.mk(); b.poll()
+        self.assertEqual(b.state["last_id"], 7)
+        b.poll(); self.assertEqual(b.state["last_id"], 7)
+
+    def test_hanging_command_is_killed_at_its_timeout(self):
+        t0 = time.time()
+        self.queue[:] = [self.cmd(1, "ps", {"cmd": "echo started; sleep 60"}, timeout=2)]
+        b = self.mk(); b.poll()
+        self.assertLess(time.time() - t0, 20)
+        self.assertTrue(any("TIMEOUT" in x for x in self.texts))
+        time.sleep(0.3)
+        import subprocess
+        left = subprocess.run(["pgrep", "-f", "sleep 60"], capture_output=True, text=True).stdout.split()
+        self.assertEqual(left, [])
+
+    def test_long_output_truncated_to_group_plus_document_and_scrubbed(self):
+        self.queue[:] = [self.cmd(1, "ps", {"cmd": "echo 123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA; seq 1 5000"})]
+        b = self.mk(); b.poll()
+        self.assertTrue(all(len(x) <= 3000 for x in self.texts))
+        self.assertEqual(len(self.docs), 1)
+        self.assertNotIn("AAAAAAAAAAAA", open(self.docs[0]).read())
+        self.assertFalse(any("AAAAAAAAAAAA" in x for x in self.texts))
+
+    def test_etag_304_and_ratelimit_backoff(self):
+        calls = []
+        def http(url, hdr):
+            calls.append(hdr.get("If-None-Match"))
+            return (200, json.dumps([self.cmd(1, "status")]).encode(), "E1") if len(calls) == 1 else (304, b"", None)
+        b = self.B.Bridge(self.root, {"update": {"repo": "o/r"}}, None, send_text=self.texts.append, http_get=http, sleep=lambda s: None, pids=lambda: [])
+        b.poll(); b.poll()
+        self.assertEqual(calls, [None, "E1"])
+        b2 = self.B.Bridge(self.root, {"update": {"repo": "o/r"}}, None, http_get=lambda u, h: (403, b"", None), sleep=lambda s: None, pids=lambda: [])
+        self.assertEqual(b2.fetch_repo_queue(), []); self.assertGreater(b2.backoff_until, time.time())
+
+    def test_telegram_intake_only_from_the_group(self):
+        import base64
+        e = self.cmd(1, "status")
+        line = "FBCMD " + base64.b64encode(json.dumps(e).encode()).decode()
+        ups = [{"update_id": 1, "message": {"text": line, "chat": {"id": 999}}}, {"update_id": 2, "message": {"text": line, "chat": {"id": -5515055082}}}]
+        b = self.mk(); b.cfg["recording"] = {"telegram_chat_id": "-5515055082"}
+        b.tg_call = lambda m, p: (True, ups)
+        self.assertEqual(b.poll(), 1)
+        self.assertEqual(b.state["tg_offset"], 3)
+
+    def test_start_stop_restart_rules(self):
+        b = self.mk()
+        c, o, _ = b.do_start({"live": True}, 5); self.assertEqual(c, 2); self.assertEqual(self.spawned, [])        # no live without dry_run_done
+        c, o, _ = b.do_start({}, 5); self.assertEqual(c, 0); self.assertEqual(self.spawned, [False])
+        self.pids_[:] = [111]
+        c, o, _ = b.do_start({}, 5); self.assertEqual(c, 1)                                                        # already running
+        calls = []
+        b.run = lambda argv, t, cwd=None, env=None: (calls.append(argv) or self.pids_.clear() or (0, "ok", False))
+        c, o, _ = b.do_restart({}, 5); self.assertEqual(c, 0)
+        self.assertTrue(calls and "111" in calls[0]); self.assertEqual(self.spawned[-1], False)                    # restart keeps the last mode (dry)
+
+    def test_tail_only_inside_logs_and_ls_status(self):
+        os.makedirs(os.path.join(self.root, "logs")); open(os.path.join(self.root, "logs", "a.log"), "w").write("l1\nl2\nl3\n")
+        open(os.path.join(self.root, "secret.txt"), "w").write("nope")
+        b = self.mk()
+        c, o, _ = b.do_tail({"lines": 2}, 5); self.assertIn("l3", o); self.assertNotIn("l1", o)
+        c, o, _ = b.do_tail({"file": "../secret.txt"}, 5); self.assertEqual(c, 2); self.assertNotIn("nope", o)
+        c, o, _ = b.do_ls({}, 5); self.assertIn("VERSION", o)
+        c, o, _ = b.do_status({}, 5); self.assertIn("3.4.0", o)
+
+    def test_self_update_only_when_no_run_is_active(self):
+        n = []
+        b = self.mk(self_update=lambda br: n.append(1)); b.next_update_check = 0
+        self.pids_[:] = [5]; b.maybe_self_update(); self.assertEqual(n, [])
+        b.next_update_check = 0; self.pids_.clear(); b.maybe_self_update(); self.assertEqual(n, [1])
+
+    def test_autostart_scripts_and_install(self):
+        import tempfile
+        folder = tempfile.mkdtemp()
+        done = self.B.install(self.root, folder, py="C:\\Py\\python.exe")
+        self.assertEqual(len(done), 2)
+        run = open(os.path.join(folder, "fbshare_run.cmd"), newline="").read()
+        self.assertIn("run\r\n", run); self.assertIn("autostart_live.flag", run)
+        self.assertEqual(run.count("--live"), 1)                       # live ONLY behind the flag file
+        self.assertIn("fbshare.main bridge", open(os.path.join(folder, "fbshare_bridge.cmd"), newline="").read())
+        self.assertEqual(len(self.B.uninstall(folder)), 2)
+
+    def test_cmdsign_add_ids_and_roundtrip(self):
+        from fbshare import cmdsign
+        import tempfile
+        d = tempfile.mkdtemp(); q = os.path.join(d, "commands", "queue.json"); kf = os.path.join(d, "k")
+        open(kf, "w").write(self.seed.hex())
+        for _ in range(25):
+            cmdsign.main(["add", q, kf, "status"])
+        qs = json.load(open(q))
+        self.assertEqual(len(qs), 20)
+        ids = [json.loads(e["cmd"])["id"] for e in qs]
+        self.assertEqual(ids, list(range(6, 26)))
+        self.assertEqual(self.B.verify_command(self.pub, qs[-1])["id"], 25)
+
+    def test_recorder_sender_uses_separate_workers_and_bounded_requests(self):
+        import threading, tempfile
+        from fbshare import recorder as R
+        folder = tempfile.mkdtemp()
+        done = []
+        gate = threading.Event()
+        def post(method, fields, field, filename, data):
+            if method == "sendDocument":
+                gate.wait(10)                                   # a stalled transcript upload ...
+            done.append(method)
+        s = R.TelegramSender("123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "-1", R.RecLog(folder), post=post, sleep=lambda x: None, request_deadline=0.5)
+        s.start()
+        p = os.path.join(folder, "x.gif"); open(p, "wb").write(b"GIF89a")
+        s.send_document(p, "d"); s.send_chunk(p, "c")
+        for _ in range(100):
+            if "sendAnimation" in done: break
+            time.sleep(0.02)
+        self.assertIn("sendAnimation", done)                    # ... does not hold back the GIF chunks
+        for _ in range(100):
+            if s.failed: break
+            time.sleep(0.02)
+        self.assertGreaterEqual(s.failed, 1)                     # and was abandoned at its deadline
+        gate.set(); s.stop()
+
+    def test_heartbeat_text_names_the_reason(self):
+        import tempfile
+        from fbshare import recorder as R
+        sent = []
+        class S:
+            def __init__(self): self.sent = 3; self.failed = 0
+            def pending(self): return 2
+            def send_text(self, t): sent.append(t)
+        rec = R.RunRecording(tempfile.mkdtemp(), "r1", lambda: None, __import__("fbshare.config", fromlist=["Settings"]).Settings())
+        rec.sender = S()
+        rec.on_wait(12.0, "limiter")
+        rec.heartbeat()
+        self.assertEqual(len(sent), 1); self.assertIn("limiter", sent[0]); self.assertIn("2", sent[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

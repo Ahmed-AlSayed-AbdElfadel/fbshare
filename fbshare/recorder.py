@@ -74,6 +74,8 @@ class Transcript:
         self.log = log or RecLog(folder)
         self.lock = threading.Lock()
         self.count = 0
+        self.last_wait = None
+        self.last_exchange_rel = None
 
     def note(self, seconds, reason):
         """A wait the program made (limiter, slow Gemini reply, sleep): one short line, same run clock. Explains why the screen looks still."""
@@ -81,6 +83,7 @@ class Transcript:
             rel = self.rc.rel()
             wall = self.rc.wall(rel)
             reason = scrub(reason)
+            self.last_wait = (rel, seconds, reason)
             line = "[%s | %s | WAIT %.1f s] %s\n%s\n" % (RunClock.fmt(rel), wall.strftime("%H:%M:%S"), seconds, reason, "-" * 70)
             with self.lock:
                 os.makedirs(self.folder, exist_ok=True)
@@ -108,6 +111,7 @@ class Transcript:
                     f.write(json.dumps({"t": round(rel, 3), "wall": wall.isoformat(timespec="milliseconds"), "task": task_name, "model": model,
                                         "ok": ok, "prompt": prompt, "reply": reply}, ensure_ascii=False) + "\n")
                 self.count += 1
+                self.last_exchange_rel = rel
         except Exception as e:
             self.log("transcript write failed: %s" % type(e).__name__)
 
@@ -116,15 +120,20 @@ class TelegramSender:
     """Non-blocking: send_* only puts the file in a small queue (the oldest waiting chunk is dropped when it is full); one worker thread sends.
     A failure is logged (class name and HTTP status only, never the URL, which contains the token)."""
 
-    def __init__(self, token, chat_id, log, post=None, min_gap=3.0, sleep=time.sleep, max_queue=30):
+    REQUEST_DEADLINE = 25.0      # v3.4.0: one upload may never hold a worker longer than this (urllib's timeout is per socket read, not per request)
+
+    def __init__(self, token, chat_id, log, post=None, min_gap=3.0, sleep=time.sleep, max_queue=120, request_deadline=None):
         self.token, self.chat_id, self.log = token, str(chat_id), log
         self.post = post or self._urllib_post
         self.min_gap, self.sleep = min_gap, sleep
-        self.q = queue.Queue(maxsize=max_queue)
+        self.request_deadline = request_deadline or self.REQUEST_DEADLINE
+        self.q = queue.Queue(maxsize=max_queue)        # GIF chunks: their own worker, so a slow transcript upload can never hold them back
+        self.q2 = queue.Queue(maxsize=20)              # texts and documents: their own worker
         self.stop_flag = False
         self.sent = 0
         self.failed = 0
-        self.thread = None
+        self.last_ok = None                            # wall time of the last successful send (any kind)
+        self.threads = []
 
     @property
     def active(self):
@@ -133,47 +142,90 @@ class TelegramSender:
     def start(self):
         if not self.active:
             return
-        self.thread = threading.Thread(target=self._worker, name="fbshare-telegram", daemon=True)
-        self.thread.start()
+        for q, name in ((self.q, "chunks"), (self.q2, "misc")):
+            t = threading.Thread(target=self._worker, args=(q,), name="fbshare-telegram-" + name, daemon=True)
+            t.start()
+            self.threads.append(t)
 
-    def _put(self, item):
+    def pending(self):
+        return self.q.qsize() + self.q2.qsize()
+
+    def _put(self, q, item):
+        item = item + (time.time(),)
         try:
-            self.q.put_nowait(item)
+            q.put_nowait(item)
         except queue.Full:
             try:
-                self.q.get_nowait()                      # drop the oldest, keep the newest
+                q.get_nowait()                           # drop the oldest, keep the newest
             except queue.Empty:
                 pass
             try:
-                self.q.put_nowait(item)
+                q.put_nowait(item)
             except queue.Full:
                 pass
 
     def send_chunk(self, path, caption=""):
         if self.active:
-            self._put(("sendAnimation", "animation", path, caption))
+            self._put(self.q, ("sendAnimation", "animation", path, caption))
 
     def send_text(self, text):
         if self.active:
-            self._put(("sendMessage", None, None, text))
+            self._put(self.q2, ("sendMessage", None, None, text))
 
     def send_document(self, path, caption=""):
         if self.active:
-            self._put(("sendDocument", "document", path, caption))
+            self._put(self.q2, ("sendDocument", "document", path, caption))
 
-    def _worker(self):
+    def _bounded_send(self, method, field, path, caption):
+        """_send in a helper thread with a hard total deadline: a stalled connection is abandoned (and counted as a failure) instead of freezing the queue."""
+        box = {}
+
+        def run():
+            try:
+                self._send(method, field, path, caption)
+                box["ok"] = True
+            except BaseException as e:
+                box["err"] = e
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        t.join(self.request_deadline)
+        if t.is_alive():
+            raise TimeoutError("telegram request exceeded %ds" % int(self.request_deadline))
+        if "err" in box:
+            raise box["err"]
+
+    def _worker(self, q):
         while not self.stop_flag:
             try:
-                item = self.q.get(timeout=0.5)
+                item = q.get(timeout=0.5)
             except queue.Empty:
                 continue
-            try:
-                self._send(*item)
-                self.sent += 1
-            except Exception as e:
-                self.failed += 1
-                self.log("telegram send failed: %s %s" % (type(e).__name__, getattr(e, "code", "")))
-            self.sleep(self.min_gap)
+            queued_at = item[-1]
+            item = item[:-1]
+            for attempt in (1, 2):
+                try:
+                    self._bounded_send(*item)
+                    self.sent += 1
+                    self.last_ok = time.time()
+                    late = time.time() - queued_at
+                    if late > 20:
+                        self.log("telegram: item was delayed %d s in the queue (backlog %d)" % (late, q.qsize()))
+                    break
+                except Exception as e:
+                    code = getattr(e, "code", "")
+                    if attempt == 1 and code == 429:         # Telegram flood control: wait what it asks (max 30 s) and try once more
+                        wait = 5
+                        try:
+                            wait = int(json.loads(e.read().decode("utf-8", "replace")).get("parameters", {}).get("retry_after", 5))
+                        except Exception:
+                            pass
+                        self.log("telegram: flood control, waiting %d s" % min(wait, 30))
+                        self.sleep(min(max(wait, 1), 30))
+                        continue
+                    self.failed += 1
+                    self.log("telegram send failed: %s %s" % (type(e).__name__, code))
+                    break
+            self.sleep(self.min_gap if q.qsize() <= 3 else min(self.min_gap, 1.0))     # a backlog is flushed steadily, faster than the normal gap
 
     def _send(self, method, field, path, caption):
         if method == "sendMessage":
@@ -399,6 +451,7 @@ class RunRecording:
                                      chunk_seconds=settings.recording_chunk_seconds, width=settings.recording_width,
                                      max_mb=settings.recording_max_mb, sender=self.sender, sleep=sleep)
             self.snap_every = settings.recording_transcript_every
+            self.heartbeat_every = getattr(settings, "recording_heartbeat_every", 60.0)
             self._snap_thread = None
             self._snap_stop = False
             self.ok = True
@@ -421,16 +474,38 @@ class RunRecording:
             self.log("recording start failed: %s" % type(e).__name__)
 
     def _snapshots(self):
-        last_count, waited = -1, 0.0
+        last_count, waited, quiet = -1, 0.0, 0.0
         try:
             while not self._snap_stop:
                 time.sleep(0.5)
                 waited += 0.5
+                quiet += 0.5
+                if self.sender is not None and self.sender.last_ok and time.time() - self.sender.last_ok < 5:
+                    quiet = 0.0                                  # something just went out: the group is not silent
                 if waited >= self.snap_every:
                     waited = 0.0
+                    n_before = last_count
                     last_count = self.snapshot(last_count)
+                    if last_count != n_before:
+                        quiet = 0.0
+                if quiet >= self.heartbeat_every and self.sender is not None:
+                    quiet = 0.0
+                    self.heartbeat()
         except BaseException:
             pass
+
+    def heartbeat(self):
+        """Nothing was sent for a while: say so, with the real reason (last WAIT, backlog), so silence in the group means only that."""
+        try:
+            lw = self.transcript.last_wait
+            now = self.rc.rel()
+            why = "آخر انتظار: %.0f ث (%s) قبل %d ث" % (lw[1], lw[2][:80], now - lw[0]) if lw else "مفيش انتظار مسجل"
+            last = self.transcript.last_exchange_rel
+            ex = "آخر تبادل مع Gemini قبل %d ث" % (now - last) if last is not None else "لسه مفيش تبادل مع Gemini"
+            self.sender.send_text("fbshare ♥ %s | شغال. %s. %s. المتأخر ف الإرسال: %d، اتبعت %d، فشل %d." % (
+                RunClock.fmt(now), ex, why, self.sender.pending(), self.sender.sent, self.sender.failed))
+        except Exception as e:
+            self.log("heartbeat failed: %s" % type(e).__name__)
 
     def snapshot(self, last_count=-1):
         """Send the transcript file when it has new entries. Returns the entry count it saw."""
@@ -462,7 +537,7 @@ class RunRecording:
                 self.snapshot(-1)
                 if self.sender is not None:
                     deadline = time.time() + 8
-                    while not self.sender.q.empty() and time.time() < deadline:
+                    while self.sender.pending() and time.time() < deadline:
                         time.sleep(0.2)
                     self.sender.stop()
         except Exception:
