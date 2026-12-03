@@ -2,8 +2,8 @@
  "alg": "ed25519",
  "files": {
   ".gitignore": "a42dbf3eca6e9c852dfdb5741749180dbf4f42f0f1871b718b0671c471281913",
-  "README.md": "f5d6fe342f4ac43c18ce952de032506a5f711e9ee0771433cdaa1109efeaae12",
-  "VERSION": "36c5d98fe7e3c215a87d4d7a0b6449ef076bb836971b9c6079093d8d400f0e98",
+  "README.md": "160af1c9c881d7f6641cdee4f224baff12e4a23fb3d3eef04130b59c5af592e3",
+  "VERSION": "0b632c8737466af3d2be915bd6c436349c3e3da6d2b3187ab8513772767cb73e",
   "config.example.json": "3d1b4f1dff1967b15e0d547b5f5b6f5bbd091ca9e2bc152dd34075f55a414ed2",
   "fbshare/__init__.py": "6521c5d46cfae087c963bd778655d599ea0ed98d8f1d2bc893e096e6f50ca65e",
   "fbshare/calibration.py": "ee87ac400125850c2aec822bbc14db0cd32a1996928775b2b8ec9af4c19b94f2",
@@ -11,7 +11,7 @@
   "fbshare/config.py": "cb6d4ce0c6e40ab744d59a6c34b64dc20e68c8c2d2739212ea4327df64e5e684",
   "fbshare/db.py": "1ef001b2c283d016ef05a415518c81666f09daad84077ce69ea8d7ee60572630",
   "fbshare/dpi.py": "46601725c1d1b43912603b2b5621a146fefee3ac7560aa980325c82c19e9624f",
-  "fbshare/driver.py": "55d6b3d76040c66af71b6385422afe1af16b3310ab73577054d15fe7ce7cfba6",
+  "fbshare/driver.py": "ecae7e95f40d691fd322476add9b349ab2240bcfcfa6d1bd7ecfa087fc845716",
   "fbshare/human.py": "74cf0d68b2c69f43aea76817c5ff8de6ecc07b8455460917331fc70fb9c612db",
   "fbshare/interact.py": "26ca6abe2843381ba69e77b1254e9d6b46baed09956590df3bf1b5e4f04e5741",
   "fbshare/main.py": "728e46e52dd745af032d7194a600ae457023cc84404852c933eadd1411197ca6",
@@ -26,8 +26,8 @@
   "fbshare/variation.py": "fb1b98373d8592430c4bc1d9df1bd2cf9f7d63e2fb8d4841773ce22abad2f7c3",
   "fbshare/vision.py": "14d8a73c40d5bceecd3d891ed6b7a0af30e01de85d0ec534eb6120812517eb0b",
   "tests/sim.py": "113a8a3c1bde0805ffff76a30041ec9344a93ae9830588b546a2957b2d5fb0b4",
-  "tests/test_all.py": "d10771aced5d13181fcb4e0c4bab4d09661b0e26ce32e64bdc91eb7d8aed8b99"
+  "tests/test_all.py": "3e3e9298d1388bfcf82b86a2c6a5bb58b64a563b39535079ace135bbd0b16714"
  },
- "sig": "ae00f796c4d89c17a3d2cd8c41c0cd7c1c376990e5da0ba4be176de10acc9eb4db58b05b13026c0529bd77ac4d41977a3fdef6daa519401c57ef0dda65d3f701",
- "version": "3.3.7"
+ "sig": "718eab178f1fd7783488a693aeff9b7c00db8f988df9d6e836169b298b549fb92277be636bbf7654e2a1b0f66dc6e9ca0be260eba50ba1986d86c5679c021902",
+ "version": "3.3.8"
 }

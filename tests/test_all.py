@@ -2853,6 +2853,23 @@ class T51_identity_on_clean_page(unittest.TestCase):
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
         self.assertEqual(seen["n"], 2)
 
+    def test_prompts_accept_dropdown_and_full_profiles_dialog(self):
+        from fbshare import driver as D
+        self.assertIn("ملفاتك الشخصية وصفحاتك", D.T_ACCOUNT_MENU)
+        self.assertIn("dropdown", D.T_ACCOUNT_MENU)
+
+    def test_row_click_names_the_program_chosen_row_for_both_forms(self):
+        e = self.env()
+        e["w"].menu_rows = ["Ahmed Personal", "شنطتي - My Bag Page"]
+        asked = []
+        orig = e["vis"].ask
+        e["vis"].ask = lambda j, t: (asked.append(t), orig(j, t))[1]
+        e["d"].share_one("p1", "p1-d", "g0")           # the sim would show the row text as the identity, so only the row click is asserted here
+        row_tasks = [t for t in asked if "named exactly:" in t]
+        self.assertEqual(len(row_tasks), 1)
+        self.assertIn("شنطتي - My Bag Page", row_tasks[0])
+        self.assertIn("ملفاتك الشخصية وصفحاتك", row_tasks[0])
+
     def test_row_pick_is_program_side_and_never_guesses(self):
         from fbshare.driver import Driver
         pick = Driver.pick_page_row

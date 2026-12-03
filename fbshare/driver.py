@@ -63,10 +63,12 @@ T_RECOVER = ("The program expected a different screen and cannot find it. Descri
 
 HOME_URL = "https://www.facebook.com/"
 
-T_ACCOUNT_MENU = ("Is Facebook's ACCOUNT MENU open: a dropdown panel opened from the round avatar in the header, listing profiles or pages by name? "
-                  "found=true ONLY if such a panel with named profile/page rows is visible (not a notifications panel, not a Messenger panel, not a share dialog). "
-                  "In text put exactly: CURRENT || ROW1 | ROW2 | ROW3 ... where CURRENT is the name of the profile/page that is active (shown at the top of the panel) "
-                  "and the ROWS are ALL the profile/page names listed in the panel (include the active one), each exactly as written. If it is not open: found=false, text 'none'.")
+T_ACCOUNT_MENU = ("Is Facebook's ACCOUNT SWITCHER open: either a small dropdown panel under the round avatar in the header, OR a larger dialog titled "
+                  "\"ملفاتك الشخصية وصفحاتك\" (Your profiles and Pages), listing profiles or pages by name? "
+                  "found=true ONLY if such a panel or dialog with named profile/page rows is visible (not a notifications panel, not a Messenger panel, not a share dialog). "
+                  "In text put exactly: CURRENT || ROW1 | ROW2 | ROW3 ... where CURRENT is the name of the profile/page that is active (shown at the top of the panel, "
+                  "or marked as the current one in the dialog) and the ROWS are ALL the profile/page names listed (include the active one), each exactly as written, "
+                  "without extra words like 'Switch'. If it is not open: found=false, text 'none'.")
 T_AVATAR = ("the account menu button in the top corner of the Facebook header: the round avatar, which can be a personal profile photo OR a page logo "
             "(a circle with letters or a brand mark, e.g. 'MB'), and it may carry a small red notification badge with a number - pick it anyway "
             "(on the left side in an Arabic right-to-left layout, on the right side in an English layout)")
@@ -704,7 +706,7 @@ class Driver:
             self.esc(2)
             raise SkipGroup("failed", "the Page row is not in the account menu (rows read: %s)" % " | ".join(rows)[:120])
         self.note("picked the Page row in the account menu")
-        self.click(f"the row for the profile or page named exactly: {row} (in the account menu's list of profiles)")
+        self.click(f"the row for the profile or page named exactly: {row} (in the open account menu, or in the dialog \"ملفاتك الشخصية وصفحاتك\"). Click that row only, never another row")
         self.sleep(self.rng.uniform(4.0, 8.0))          # Facebook reloads as the other identity
         self.identity_page = page
 
