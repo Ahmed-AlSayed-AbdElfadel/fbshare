@@ -3031,5 +3031,50 @@ class T53_identity_guard_and_pacing(unittest.TestCase):
         self.assertEqual(Settings().vision_rpm_internal, 12)
 
 
+class T53_row_pick_hardening(unittest.TestCase):
+    PN = {"p1": "My Bag Page"}
+    URL = "https://www.facebook.com/reel/2543044202772417"
+
+    def env(self, **kw):
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal", **kw)
+        e["d"].out = lambda *a, **k: None
+        return e
+
+    def test_near_match_picks_one_clear_row(self):
+        from fbshare.driver import Driver
+        pick = Driver.pick_page_row
+        self.assertEqual(pick(["Ahmed Elsayed", "\u0634\u0646\u0637\u064a - My Bag", "\u062e\u0637\u0648\u0629 - Khatwa"], "\u0634\u0646\u0637\u062a\u064a - My Bag"),
+                         "\u0634\u0646\u0637\u064a - My Bag")
+        self.assertIsNone(pick(["Ahmed Elsayed", "Khatwa"], "\u0634\u0646\u0637\u062a\u064a - My Bag"))
+        self.assertIsNone(pick(["Cairo Shop", "Cairo Shap"], "Cairo Shep"))               # two near rows: refuse
+
+    def test_row_with_other_label_is_never_clicked(self):
+        e = self.env()
+        e["w"].row_label_read = "Ahmed Personal"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertNotEqual(e["w"].identity, "My Bag Page")
+
+    def test_row_click_on_header_avatar_is_refused(self):
+        e = self.env()
+        e["w"].row_at_avatar = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_found_but_off_position_share_does_not_press_escape(self):
+        e, n = T47_reels_mode.env(self)
+        bx, by, bw, bh = e["w"].share_box
+        e["w"].share_box = (bx, by + 40, bw, bh)
+        calls = []
+        e["d"].smart_recover = lambda *a, **k: (calls.append(1), False)[1]
+        e["d"].share_one("p1", "p1-d", "g0")
+        self.assertEqual(calls, [])
+
+    def test_recover_prompt_says_none_for_a_reel(self):
+        from fbshare import driver as D
+        self.assertIn("REEL (Escape would close the reel)", D.T_RECOVER)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

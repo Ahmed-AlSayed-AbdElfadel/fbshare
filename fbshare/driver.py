@@ -58,7 +58,7 @@ T_RECOVER = ("The program expected a different screen and cannot find it. Descri
              "Escape key would safely get back. Put in text exactly: ACTION || DESCRIPTION  where ACTION is 'esc' or 'none' and DESCRIPTION is one short "
              "sentence in Arabic about what is on screen. Use 'esc' ONLY for a pop-up, drop-down menu, notification panel, photo viewer, tooltip or ad "
              "that is NOT Facebook's own share dialog, group picker, or the post composer \"إنشاء منشور\" and is not a login or checkpoint page. "
-             "Use 'none' when the screen is just loading, when a Facebook share dialog / group picker / composer is on screen, when it is a login or "
+             "Use 'none' when the screen simply shows a normal Facebook page, post or REEL (Escape would close the reel), when the screen is just loading, when a Facebook share dialog / group picker / composer is on screen, when it is a login or "
              "checkpoint page, or when you are unsure. found=true only if ACTION is esc.")
 
 HOME_URL = "https://www.facebook.com/"
@@ -440,6 +440,7 @@ class Driver:
     def click(self, task):
         x, y, res = self.locate(task)
         self.b.move_click(x, y, self.params)
+        self.last_click_xy = (x, y)
         self.sleep(self.rng.uniform(0.6, 1.6))
         return res
 
@@ -639,8 +640,8 @@ class Driver:
                 continue
             if why != "window moved" and self.auto_dismiss("share_button"):
                 continue
-            if why != "window moved" and self.smart_recover("share_button"):
-                continue
+            if why != "window moved" and not why.startswith(("too far", "outside")) and self.smart_recover("share_button"):
+                continue                       # a share icon that WAS found but sits off-position is not an overlay: Esc could close the reel
             tries += 1
             if tries > self.s.max_recoveries_per_step:
                 raise SkipGroup("failed", "share button not found safely: " + why)
@@ -681,6 +682,7 @@ class Driver:
         while True:
             for _ in range(2):
                 self.click(T_AVATAR)
+                self.avatar_xy = getattr(self, "last_click_xy", None)
                 self.sleep(self.rng.uniform(1.5, 2.5))
                 res = self.read(T_ACCOUNT_MENU)
                 parts = [x.strip() for x in (res.get("text") or "").split("||")]
@@ -710,7 +712,16 @@ class Driver:
         if exact:
             return None
         part = [r for r in rows if len(norm_name(r)) >= 4 and (w in norm_name(r) or norm_name(r) in w)]
-        return part[0] if len(part) == 1 else None
+        if len(part) == 1:
+            return part[0]
+        if part:
+            return None
+        # Vision sometimes drops or swaps a letter of an Arabic name (it read "شنطتي" as "شنطي"): accept ONE clearly best near-match only
+        from difflib import SequenceMatcher
+        scored = sorted(((SequenceMatcher(None, norm_name(r), w).ratio(), r) for r in rows), reverse=True)
+        if scored and scored[0][0] >= 0.88 and (len(scored) == 1 or scored[0][0] - scored[1][0] >= 0.25):
+            return scored[0][1]
+        return None
 
     def open_profiles_panel(self):
         """After the dropdown is open, ALWAYS go to the FULL profile list (the short dropdown may not list the Page): click
@@ -791,6 +802,25 @@ class Driver:
         self.mon.log(event="owner_confirmed", name=name, group=self.cur_group)
         self.note("the post page confirms the Page identity")
 
+    def click_profile_row(self, row, want):
+        """Vision locates the row by its LABEL (the list reorders: the active identity jumps to the top, so never an index). The program then
+        checks what vision says it found: its label must still be the Page, and the point must not be the header avatar (which shows the
+        same logo/name) before it clicks."""
+        task = (f"the row for the profile or page named exactly: {row} (in the open profile list panel \"تحديد الملف الشخصي\" or the account menu). "
+                "Click that row only, never another row, and never the round avatar button in the header. In text put the exact name written on that row")
+        x, y, res = self.locate(task)
+        txt = (res.get("text") or "").strip()
+        if txt and self.pick_page_row([txt], want) is None:
+            self.esc(2)
+            raise SkipGroup("failed", "the row vision found is a different profile (read: %s)" % txt[:40])
+        av = getattr(self, "avatar_xy", None)
+        if av and abs(x - av[0]) < 70 and abs(y - av[1]) < 70:
+            self.esc(2)
+            raise SkipGroup("failed", "the row click would have hit the header avatar, not the list")
+        self.b.move_click(x, y, self.params)
+        self.last_click_xy = (x, y)
+        self.sleep(self.rng.uniform(0.6, 1.6))
+
     def ensure_identity(self, page):
         """Make the browser act as the Page (not the personal profile): avatar -> dropdown PROVEN open -> "عرض كل الملفات الشخصية" ->
         full list PROVEN open -> program-side row pick -> click -> soft switch confirmation. The composer guards (T_WHO, T_FINAL) and the
@@ -813,7 +843,7 @@ class Driver:
             self.esc(2)
             raise SkipGroup("failed", "the Page row is not in the profile list (rows read: %s)" % " | ".join(rows)[:120])
         self.note("picked the Page row in the full profile list")
-        self.click(f"the row for the profile or page named exactly: {row} (in the open profile list panel \"تحديد الملف الشخصي\" or the account menu). Click that row only, never another row")
+        self.click_profile_row(row, want)
         self.sleep(self.rng.uniform(4.0, 8.0))          # Facebook reloads as the other identity
         self.identity_page = page
         self.just_switched = True

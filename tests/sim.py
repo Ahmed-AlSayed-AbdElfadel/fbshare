@@ -407,7 +407,13 @@ class SimVision:
             return base
         if "the row for the profile or page named exactly:" in task:
             w.switch_to = task.split("exactly:", 1)[1].split(" (in the", 1)[0].strip()
-            return base if getattr(w, "no_switch_row", False) else found("switchrow")
+            if getattr(w, "no_switch_row", False):
+                return base
+            r = found("switchrow")
+            if not getattr(w, "row_at_avatar", False):
+                base["x"], base["y"] = 500, 600                 # well below the header avatar, like a real list row
+            base["text"] = getattr(w, "row_label_read", None) or w.switch_to
+            return r
         if task.startswith("After posting"):
             o = w.outcome.get(w.chosen, w.default_outcome)
             if o == "declined":
