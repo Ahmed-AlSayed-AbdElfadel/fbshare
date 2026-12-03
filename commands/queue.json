@@ -38,5 +38,13 @@
  {
   "cmd": "{\"args\":{\"cmd\":\"py -c \\\"import json,shutil,time,os;p=os.path.join(os.getcwd(),'config.json');shutil.copyfile(p,p+'.bak-'+time.strftime('%Y%m%d-%H%M%S'));d=json.load(open(p,encoding='utf-8'));d['auto_monitor']=False;json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1);print('auto_monitor=',d['auto_monitor'])\\\"\"},\"exp\":1796313507,\"id\":10,\"kind\":\"ps\",\"timeout\":60}",
   "sig": "9051ceca8967a30287bae784c31c20a399dfa70529774bf3a3cfe72cbd755f0eff0ec6807b1eb6a6eff1cd53d5870d2d732f8b0dde6dbf14fc7dd104d728850e"
+ },
+ {
+  "cmd": "{\"args\":{},\"exp\":1796314186,\"id\":11,\"kind\":\"status\",\"timeout\":60}",
+  "sig": "2ffe1f92ad762884ba56a21aa8e65404e25b4027cbfaf1f89564b6dab0267426ac0f7edc706ff0ef34715a29bfa83b2391f2a9f0d2ad345f3f0f8aabd656ca09"
+ },
+ {
+  "cmd": "{\"args\":{\"live\":false},\"exp\":1796314186,\"id\":12,\"kind\":\"start\",\"timeout\":120}",
+  "sig": "9a6950adfe625f8e6d56897dc61e39f58aa22a2d490d496d4a28a5bea516ed5797d669ca6c84faef86bd86700b80812ec148f3b5c108ab1478d4a04f2490ad01"
  }
 ]
