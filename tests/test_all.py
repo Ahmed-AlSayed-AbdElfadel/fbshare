@@ -3583,5 +3583,76 @@ class T57_telegram_find(unittest.TestCase):
         self.assertTrue(os.path.exists(p + ".bak-telegram"))
 
 
+class T58_recording_before_chrome_is_known(unittest.TestCase):
+    class D:
+        pass
+
+    class B:
+        def __init__(self):
+            self.calls = []
+
+        def _grab(self, *a):
+            self.calls.append(a)
+            return "IMG"
+
+    def test_no_rect_yet_records_the_whole_desktop(self):
+        from fbshare import main as M
+        d, b = self.D(), self.B()
+        g = M.make_grab(d, b, True)
+        self.assertEqual(g(), "IMG")
+        self.assertEqual(b.calls, [()])
+
+    def test_known_rect_records_just_the_window(self):
+        from fbshare import main as M
+        d, b = self.D(), self.B()
+        d.last_window_rect = (10, 20, 800, 600)
+        self.assertEqual(M.make_grab(d, b, True)(), "IMG")
+        self.assertEqual(b.calls, [(10, 20, 800, 600)])
+
+    def test_fallback_can_be_switched_off(self):
+        from fbshare import main as M
+        d, b = self.D(), self.B()
+        self.assertIsNone(M.make_grab(d, b, False)())
+        self.assertEqual(b.calls, [])
+
+    def test_paused_run_still_makes_chunks_and_a_start_line(self):
+        import tempfile, time as _t
+        from fbshare import recorder as R
+        from PIL import Image
+        s = Settings(); s.recording_frame_interval = 0.05; s.recording_chunk_seconds = 0.2
+        posts = []
+        def post(method, fields, field, filename, data):
+            posts.append((method, field, fields.get("text") or fields.get("caption")))
+        d, b = self.D(), self.B()
+        b._grab = lambda *a: Image.new("RGB", (960, 510), (10, 20, 30))      # the driver never learns a rect (paused at the first check)
+        from fbshare import main as M
+        rr = R.RunRecording(tempfile.mkdtemp(), "run-y", M.make_grab(d, b, True), s, token="123456:" + "A" * 30, chat_id="-1", post=post)
+        rr.sender.min_gap = 0
+        rr.start()
+        _t.sleep(1.2)
+        rr.stop()
+        self.assertTrue([f for f in os.listdir(rr.folder) if f.startswith("chunk_T")])
+        self.assertEqual(posts[0][0], "sendMessage")
+        self.assertTrue(any(p[0] == "sendAnimation" for p in posts))
+
+    def test_text_message_body_has_no_stray_newline(self):
+        import email, urllib.request
+        from fbshare import recorder as R
+        cap = {}
+        class Resp:
+            def __enter__(s): return s
+            def __exit__(s, *a): pass
+            def read(s): return b"{}"
+        real = urllib.request.urlopen
+        urllib.request.urlopen = lambda req, timeout=0: (cap.update(ct=req.headers.get("Content-type"), body=req.data), Resp())[1]
+        try:
+            R.TelegramSender("1:" + "A" * 30, "-1", lambda m: None)._urllib_post("sendMessage", {"chat_id": "-1", "text": "hello"}, None, None, None)
+        finally:
+            urllib.request.urlopen = real
+        msg = email.message_from_bytes(b"Content-Type: " + cap["ct"].encode() + b"\r\n\r\n" + cap["body"])
+        vals = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in msg.get_payload()}
+        self.assertEqual(vals, {"chat_id": b"-1", "text": b"hello"})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

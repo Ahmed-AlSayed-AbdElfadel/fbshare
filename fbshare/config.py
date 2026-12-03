@@ -55,6 +55,7 @@ class Settings:
     monitor_quality: int = 60
     monitor_daily_cap_bytes: int = 5_000_000
     calibration_path: str = "calibration.json"
+    recording_fullscreen_fallback: bool = True   # no Chrome rectangle known yet (e.g. paused at the first check): record the whole desktop instead of nothing
     recording_enabled: bool = True          # v3.3.13: window GIF chunks + Gemini chat transcript in logs/recordings/<run-id>/
     recording_frame_interval: float = 1.0   # one frame per second ...
     recording_chunk_seconds: float = 5.0    # ... packed into one small GIF every 5 seconds

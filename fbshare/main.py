@@ -205,6 +205,17 @@ def _task_name(task, names={}):
     return "ad-hoc: " + task[:40]
 
 
+def make_grab(d, be, fallback=True):
+    """The recorder's frame source: the Chrome window once the driver knows its rectangle, else (before that, or while paused at the first
+    Chrome check) the whole desktop, so a pause screen is visible instead of nothing."""
+    def grab():
+        r = getattr(d, "last_window_rect", None)
+        if r:
+            return be._grab(*r)
+        return be._grab() if fallback else None
+    return grab
+
+
 def start_recording(s, cfg, d, be, vis, token=None, chat_id=None):
     """Window GIF chunks + Gemini chat transcript (+ Telegram when a token is set). Never raises, never blocks the run."""
     try:
@@ -215,9 +226,7 @@ def start_recording(s, cfg, d, be, vis, token=None, chat_id=None):
         token = token if token is not None else secrets_store.load_telegram_token()
         chat = chat_id or rc.get("telegram_chat_id") or s.telegram_chat_id
 
-        def grab():
-            r = getattr(d, "last_window_rect", None)
-            return be._grab(*r) if r else None
+        grab = make_grab(d, be, s.recording_fullscreen_fallback)
         rec = RunRecording(s.log_dir, "run-" + datetime.now().strftime("%Y%m%d-%H%M%S"), grab, s, token, chat)
         if not rec.ok:
             return None

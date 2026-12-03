@@ -136,6 +136,10 @@ class TelegramSender:
         if self.active:
             self._put(("sendAnimation", "animation", path, caption))
 
+    def send_text(self, text):
+        if self.active:
+            self._put(("sendMessage", None, None, text))
+
     def send_document(self, path, caption=""):
         if self.active:
             self._put(("sendDocument", "document", path, caption))
@@ -155,6 +159,9 @@ class TelegramSender:
             self.sleep(self.min_gap)
 
     def _send(self, method, field, path, caption):
+        if method == "sendMessage":
+            self.post(method, {"chat_id": self.chat_id, "text": caption[:3000]}, None, None, None)
+            return
         with open(path, "rb") as f:
             data = f.read()
         self.post(method, {"chat_id": self.chat_id, "caption": caption[:900]}, field, os.path.basename(path), data)
@@ -162,14 +169,13 @@ class TelegramSender:
     def _urllib_post(self, method, fields, field, filename, data, timeout=30):
         import urllib.request
         boundary = "----fbshare%d" % int(time.time() * 1000)
-        parts = []
+        segs = []
         for k, v in fields.items():
-            parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (boundary, k, v)).encode("utf-8"))
-        parts.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\nContent-Type: application/octet-stream\r\n\r\n"
-                      % (boundary, field, filename)).encode("utf-8"))
-        parts.append(data)
-        parts.append(("\r\n--%s--\r\n" % boundary).encode())
-        body = b"".join(parts)
+            segs.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s" % (boundary, k, v)).encode("utf-8"))
+        if field is not None:
+            segs.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+                         % (boundary, field, filename)).encode("utf-8") + data)
+        body = b"\r\n".join(segs) + ("\r\n--%s--\r\n" % boundary).encode()
         req = urllib.request.Request("https://api.telegram.org/bot%s/%s" % (self.token, method), data=body, method="POST",
                                      headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -389,6 +395,8 @@ class RunRecording:
             if self.sender is not None:
                 self.sender.start()
             self.recorder.start()
+            if self.sender is not None:
+                self.sender.send_text("fbshare: التسجيل بدأ (%s). أول GIF بعد حوالي 5 ثواني." % os.path.basename(self.folder))
             self._snap_thread = threading.Thread(target=self._snapshots, name="fbshare-transcript-snap", daemon=True)
             self._snap_thread.start()
             self.log("recording started: %s (telegram %s)" % (self.folder, "on" if self.sender is not None else "off"))
