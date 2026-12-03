@@ -64,8 +64,19 @@ def urls(cfg):
         vh = dict(h, Accept="application/vnd.github.raw")
         return (f"https://api.github.com/repos/{repo}/contents/VERSION?ref={branch}", vh,
                 f"https://api.github.com/repos/{repo}/zipball/{branch}", h)
-    return (f"https://raw.githubusercontent.com/{repo}/{branch}/VERSION", h,
-            f"https://github.com/{repo}/archive/refs/heads/{branch}.zip", h)
+    # v3.3.13: the GitHub API sees a push at once (raw.githubusercontent.com and the archive URL sit behind a CDN that lags several minutes).
+    # The unique query value keeps any cache in between from answering with an old copy.
+    vh = dict(h, Accept="application/vnd.github.raw")
+    return (f"https://api.github.com/repos/{repo}/contents/VERSION?ref={branch}&_={int(time.time())}", vh,
+            f"https://api.github.com/repos/{repo}/zipball/{branch}", h)
+
+
+def raw_urls(cfg):
+    """Fallback when the API refuses (rate limit 60 per hour per address, or a proxy): the old CDN URLs with a cache-busting value."""
+    repo, branch = cfg["repo"], cfg.get("branch", "main")
+    h = {"User-Agent": "fbshare-updater", "Cache-Control": "no-cache"}
+    return (f"https://raw.githubusercontent.com/{repo}/{branch}/VERSION?cb={int(time.time())}", h,
+            f"https://github.com/{repo}/archive/refs/heads/{branch}.zip?cb={int(time.time())}", h)
 
 
 def _extract(data, want_version):
@@ -116,7 +127,17 @@ def maybe_update(root, cfg_update, log, fetch=http_fetch, lock_ok=lambda: True):
     try:
         vurl, vh, zurl, zh = urls(cfg_update)
         timeout = cfg_update.get("timeout", 20)
-        remote = fetch(vurl, vh, timeout).decode("utf-8", "replace").strip()
+        fell_back = False
+        try:
+            remote = fetch(vurl, vh, timeout).decode("utf-8", "replace").strip()
+            parse_version(remote)
+        except Exception as e1:
+            if cfg_update.get("token"):
+                raise
+            log(f"GitHub API check failed ({type(e1).__name__}), trying the raw URL")
+            vurl, vh, zurl, zh = raw_urls(cfg_update)
+            fell_back = True
+            remote = fetch(vurl, vh, timeout).decode("utf-8", "replace").strip()
         cur = local_version(root)
         if parse_version(remote) <= parse_version(cur):
             log(f"version {cur} is current (remote {remote})")
@@ -132,7 +153,14 @@ def maybe_update(root, cfg_update, log, fetch=http_fetch, lock_ok=lambda: True):
         if not lock_ok():
             log("another run is active: not updating now")
             return "busy"
-        data = fetch(zurl, zh, max(timeout, 60))
+        try:
+            data = fetch(zurl, zh, max(timeout, 60))
+        except Exception as e2:
+            if fell_back or cfg_update.get("token"):
+                raise
+            log(f"GitHub API download failed ({type(e2).__name__}), trying the archive URL")
+            _v, _vh, zurl, zh = raw_urls(cfg_update)
+            data = fetch(zurl, zh, max(timeout, 60))
         tmp, files, sig_bytes = _extract(data, remote)
         if pub is not None:
             try:

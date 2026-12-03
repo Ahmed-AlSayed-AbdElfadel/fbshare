@@ -963,7 +963,7 @@ class T34_self_update(unittest.TestCase):
     def fetcher(self, remote, zipdata, calls):
         def f(url, headers, timeout):
             calls.append(url)
-            if url.endswith("VERSION"):
+            if url.split("?")[0].endswith("VERSION"):
                 if isinstance(remote, Exception):
                     raise remote
                 return remote.encode()
@@ -1068,8 +1068,10 @@ class T34_self_update(unittest.TestCase):
         self.assertEqual(busy, "busy")
         self.assertEqual(len(calls), 1)                          # another run is active: no download, no file touched
         pub = updater.urls({"repo": "a/b", "branch": "main"})
-        self.assertIn("raw.githubusercontent.com/a/b/main/VERSION", pub[0])
+        self.assertIn("api.github.com/repos/a/b/contents/VERSION?ref=main&_=", pub[0])     # 3.3.13: the API, not the lagging CDN
+        self.assertIn("api.github.com/repos/a/b/zipball/main", pub[2])
         self.assertNotIn("Authorization", pub[1])
+        self.assertIn("raw.githubusercontent.com/a/b/main/VERSION?cb=", updater.raw_urls({"repo": "a/b"})[0])
         priv = updater.urls({"repo": "a/b", "token": "T"})
         self.assertIn("api.github.com", priv[0]); self.assertEqual(priv[1]["Authorization"], "Bearer T")
 
@@ -3073,6 +3075,444 @@ class T53_row_pick_hardening(unittest.TestCase):
     def test_recover_prompt_says_none_for_a_reel(self):
         from fbshare import driver as D
         self.assertIn("REEL (Escape would close the reel)", D.T_RECOVER)
+
+
+
+class T54_real_screens(unittest.TestCase):
+    """Scenarios built from Ahmed's own screenshots of the Page-owner view: a 1920x1020 window, the screenshot sent to vision is 960 px wide
+    (scale 0.5), the comments panel on the left, the reel icon rail (like, comment, SHARE, more) at about x=525 y=835 on the 0-1000 grid."""
+    URL = "https://www.facebook.com/reel/2543044202772417"
+    RECT = (0, 0, 1920, 1020)
+    SIZE = (960, 510)
+    PAGE = "\u0634\u0646\u0637\u062a\u064a - My Bag"
+    KHATWA = "\u062e\u0637\u0648\u0629 - Khatwa"
+
+    def calib(self, cx_frac):
+        from fbshare.calibration import Calibration
+        from sim import SIM_BOXES
+        cx, cy = cx_frac * 1920, 0.835 * 1020
+        pts = {n: {"box": list(b), "sig": [100] * 16, "check": n != "result1"} for n, b in SIM_BOXES.items() if n != "menu_group"}
+        pts["share"] = {"box": [int(cx - 24), int(cy - 24), 48, 48], "sig": [100] * 16, "check": False}
+        return Calibration({"version": 1, "zoom": 100, "window": {"w": 1920, "h": 1020}, "points": pts})
+
+    def ans(self, x=525, y=835, w=40, h=40, conf=1.0, text="share icon"):
+        return {"page_state": "normal", "found": True, "x": x, "y": y, "w": w, "h": h, "confidence": conf, "text": text}
+
+    def guard(self, cx_frac, **kw):
+        e = make_env(NAMES[:3])
+        e["d"].calib = self.calib(cx_frac)
+        return e["d"].share_box(self.ans(**kw), 0.5, (0, 0), self.RECT, self.SIZE, True)
+
+    def test_owner_view_arrow_is_accepted_whatever_the_calibrated_layout(self):
+        # calibrated with NO comments panel (rail right of centre) or WITH it (same spot), or the rail moved the other way
+        for frac in (0.525, 0.585, 0.64, 0.46, 0.30):
+            box, why, border = self.guard(frac)
+            self.assertIsNone(why, "calibrated rail at %.3f: %s" % (frac, why))
+            self.assertIsNotNone(box)
+
+    def test_all_three_looks_gemini_gave_in_the_real_log_are_accepted(self):
+        for x, y in ((530, 836), (526, 836), (526, 827)):
+            box, why, _ = self.guard(0.585, x=x, y=y)
+            self.assertIsNone(why, (x, y, why))
+
+    def test_arrow_moved_too_far_or_vertically_is_still_refused(self):
+        self.assertEqual(self.guard(0.95)[1], "too far from the usual place")                # 0.43 of the window away sideways
+        box, why, _ = self.guard(0.525, y=835 + 70)                                          # the next icon down
+        self.assertIsNotNone(why)
+        box, why, _ = self.guard(0.525, text="\u0623\u0639\u062c\u0628\u0646\u064a")        # label says Like
+        self.assertIsNotNone(why)
+
+    def run_reel(self, cx_frac, modes="ok", asks=None):
+        e = make_env(NAMES[:3])
+        e["d"].post_urls = {"p1": self.URL}
+        e["d"].calib = self.calib(cx_frac)
+        w = e["w"]
+        w.rect = self.RECT
+        w.share_box = (970, 814, 77, 77)             # the real icon in window pixels (525/1000*960/0.5 = 1008 centre)
+        e["be"].screenshot = lambda: (b"JPEG", 0.5, (0, 0), self.SIZE)
+        orig = e["vis"].ask
+        from fbshare import driver as D
+        seq = list(modes) if isinstance(modes, list) else None
+        def ask(j, t):
+            if asks is not None:
+                asks.append(t)
+            if t == D.T_SHARE_REEL:
+                if seq and seq[0] == "notfound":
+                    seq.pop(0)
+                    return {"page_state": "normal", "found": False, "confidence": 0.9, "text": ""}
+                if seq:
+                    seq.pop(0)
+                return self.ans(x=525 + w.__dict__.get("jit", 0))
+            return orig(j, t)
+        e["vis"].ask = ask
+        return e
+
+    def test_end_to_end_owner_view_reel_posts_with_both_layouts(self):
+        for frac in (0.525, 0.585):
+            e = self.run_reel(frac)
+            self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted", frac)
+            self.assertEqual(e["be"].moves > 0, True)
+
+    def test_dark_loading_reel_waits_and_never_hunts_share(self):
+        # the reel is dark / paused / loading: T_POST says not yet, twice; the program waits, looks again and only then looks for Share
+        from fbshare import driver as D
+        e = self.run_reel(0.585)
+        order = []
+        inner = e["vis"].ask
+        posts = [False, False, True]
+        def ask(j, t):
+            order.append(t)
+            if t == D.T_POST:
+                r = inner(j, t)
+                r = dict(r)
+                r["found"] = posts.pop(0) if posts else True
+                return r
+            return inner(j, t)
+        e["vis"].ask = ask
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        first_share = order.index(D.T_SHARE_REEL)
+        self.assertEqual(order[:first_share].count(D.T_POST), 3)
+        self.assertNotIn(D.T_RECOVER, order[:first_share])
+        self.assertNotIn(D.T_OVERLAY, order[:first_share])
+        self.assertNotIn("escape", e["be"].keys)
+
+    def test_reel_never_loading_is_skipped_without_share_hunt(self):
+        from fbshare import driver as D
+        e = self.run_reel(0.585)
+        order = []
+        inner = e["vis"].ask
+        def ask(j, t):
+            order.append(t)
+            if t == D.T_POST:
+                r = dict(inner(j, t))
+                r["found"] = False
+                return r
+            return inner(j, t)
+        e["vis"].ask = ask
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertNotIn(D.T_SHARE_REEL, order)
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_dark_reel_share_not_yet_visible_waits_without_escape(self):
+        e = self.run_reel(0.585, modes=["notfound"])
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertNotIn("escape", e["be"].keys)
+
+    def pick_env(self, rows, identity, read=None):
+        e = make_env(NAMES[:3], page_names={"p1": self.PAGE}, identity=identity)
+        e["d"].out = lambda *a, **k: None
+        e["w"].menu_rows = rows
+        if read:
+            e["w"].row_label_read = read
+        return e
+
+    def test_dropdown_order_my_bag_on_top(self):
+        e = self.pick_env([self.PAGE, "Ahmed Elsayed", self.KHATWA], self.PAGE)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+
+    def test_dropdown_order_khatwa_on_top_lands_on_my_bag(self):
+        e = self.pick_env([self.KHATWA, "Ahmed Elsayed", self.PAGE], self.KHATWA)
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].switch_to, self.PAGE)
+        self.assertEqual(e["w"].identity, self.PAGE)
+
+    def test_dropdown_order_ahmed_on_top_lands_on_my_bag(self):
+        e = self.pick_env(["Ahmed Elsayed", self.KHATWA, self.PAGE], "Ahmed Elsayed")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["w"].switch_to, self.PAGE)
+
+    def test_misread_row_label_still_lands_on_my_bag(self):
+        e = self.pick_env([self.KHATWA, "Ahmed Elsayed", "\u0634\u0646\u0637\u064a - My Bag"], self.KHATWA)
+        e["w"].row_label_read = "\u0634\u0646\u0637\u064a - My Bag"
+        e["d"].share_one("p1", "p1-d", "g0")
+        # the click goes to the near-match row and never to Khatwa. (The later exact identity checks may still refuse a misread name: that is the safe side.)
+        self.assertEqual(e["w"].switch_to, "\u0634\u0646\u0637\u064a - My Bag")
+        self.assertNotIn("Khatwa", e["w"].identity or "")
+        self.assertEqual(e["w"].post_clicks, 0 if e["w"].identity != self.PAGE else e["w"].post_clicks)
+
+    def test_khatwa_row_is_never_picked(self):
+        from fbshare.driver import Driver
+        for rows in ([self.KHATWA, "Ahmed Elsayed", self.PAGE], [self.PAGE, "Ahmed Elsayed", self.KHATWA]):
+            self.assertEqual(Driver.pick_page_row(rows, self.PAGE), self.PAGE)
+        self.assertIsNone(Driver.pick_page_row([self.KHATWA, "Ahmed Elsayed"], self.PAGE))
+
+
+from fbshare import updater
+
+
+class T55_updater_uses_api(unittest.TestCase):
+    CFG = {"repo": "ahmed/fbshare", "branch": "main", "allow_unsigned": True}
+
+    def setUp(self):
+        self.t = T34_self_update("test_newer_version_updates_code_only")
+        self.root = self.t.root() if hasattr(self.t, "root") else None
+
+    def run_update(self, fetch, cfg=None):
+        import tempfile
+        r = tempfile.mkdtemp()
+        os.makedirs(os.path.join(r, "fbshare"))
+        for f in ("__init__.py", "main.py", "driver.py"):
+            open(os.path.join(r, "fbshare", f), "w").write("")
+        open(os.path.join(r, "VERSION"), "w").write("1.0.0\n")
+        lines = []
+        return updater.maybe_update(r, cfg or self.CFG, lines.append, fetch=fetch), lines, r
+
+    def test_version_and_zip_come_from_the_github_api_not_the_cdn(self):
+        calls = []
+        res, lines, r = self.run_update(self.t.fetcher("1.1.0", self.t.make_zip(), calls))
+        self.assertEqual(res, "updated:1.1.0")
+        self.assertIn("api.github.com/repos/ahmed/fbshare/contents/VERSION?ref=main&_=", calls[0])
+        self.assertIn("api.github.com/repos/ahmed/fbshare/zipball/main", calls[1])
+        self.assertFalse(any("raw.githubusercontent" in c or "/archive/" in c for c in calls))
+
+    def test_cache_buster_changes_with_time(self):
+        import time as _t
+        real = _t.time
+        try:
+            updater.time.time = lambda: 1000.0
+            a = updater.urls({"repo": "a/b"})[0]
+            updater.time.time = lambda: 1007.0
+            b = updater.urls({"repo": "a/b"})[0]
+        finally:
+            updater.time.time = real
+        self.assertNotEqual(a, b)
+
+    def test_api_failure_falls_back_to_the_cdn_urls(self):
+        calls = []
+        inner = self.t.fetcher("1.1.0", self.t.make_zip(), calls)
+        def f(url, headers, timeout):
+            if "api.github.com" in url:
+                calls.append(url)
+                raise OSError("rate limited")
+            return inner(url, headers, timeout)
+        res, lines, r = self.run_update(f)
+        self.assertEqual(res, "updated:1.1.0")
+        self.assertTrue(len(calls) >= 1)                                   # the API was tried first
+        self.assertTrue(any("trying the raw URL" in l for l in lines))
+
+    def test_zip_api_failure_falls_back_to_the_archive_url(self):
+        z = self.t.make_zip()
+        seen = []
+        def f(url, headers, timeout):
+            seen.append(url)
+            if url.split("?")[0].endswith("VERSION"):
+                return b"1.1.0"
+            if "api.github.com" in url:
+                raise OSError("zip refused")
+            return z
+        res, lines, r = self.run_update(f)
+        self.assertEqual(res, "updated:1.1.0")
+        self.assertTrue(any("/archive/refs/heads/main.zip?cb=" in u for u in seen))
+
+    def test_token_config_keeps_the_api_and_does_not_fall_back(self):
+        seen = []
+        def f(url, headers, timeout):
+            seen.append(url)
+            raise OSError("down")
+        res, lines, r = self.run_update(f, dict(self.CFG, token="T"))
+        self.assertEqual(res, "failed")
+        self.assertFalse(any("raw.githubusercontent" in u for u in seen))
+
+    def test_a_push_is_seen_at_once_current_version_is_noop(self):
+        calls = []
+        res, lines, r = self.run_update(self.t.fetcher("1.0.0", self.t.make_zip(), calls))
+        self.assertEqual(res, "current")
+        self.assertEqual(len(calls), 1)
+
+
+class T56_run_recording(unittest.TestCase):
+    def mk(self, tmp=None, **kw):
+        import tempfile
+        from fbshare import recorder as R
+        from PIL import Image
+        folder = tmp or tempfile.mkdtemp()
+        t = {"now": 1_780_000_000.0}
+        rc = R.RunClock(lambda: t["now"])
+        grabs = {"n": 0}
+        def grab():
+            grabs["n"] += 1
+            return Image.new("RGB", (960, 510), (grabs["n"] * 7 % 255, 40, 90))
+        rec = R.Recorder(folder, grab, rc, R.RecLog(folder), interval=1.0, chunk_seconds=5.0, width=480, sleep=lambda s: None, **kw)
+        return R, rec, rc, t, folder
+
+    def drive(self, rec, t, seconds):
+        for _ in range(seconds):
+            rec.step()
+            t["now"] += 1.0
+
+    def test_chunks_are_5_seconds_and_named_with_the_run_clock(self):
+        R, rec, rc, t, folder = self.mk()
+        self.drive(rec, t, 16)
+        names = sorted(os.path.basename(p) for p in rec.chunks)
+        self.assertEqual(len(names), 3)
+        secs = [int(R.CHUNK_RE.match(n).group(1)) for n in names]
+        self.assertEqual(secs, [0, 5, 10])
+        from PIL import Image
+        im = Image.open(os.path.join(folder, names[0]))
+        self.assertEqual(im.n_frames, 5)
+        self.assertEqual(im.width, 480)
+
+    def test_transcript_stamps_are_monotonic_even_if_the_wall_clock_jumps_back(self):
+        R, rec, rc, t, folder = self.mk()
+        tr = R.Transcript(folder, rc)
+        t["now"] += 12.3
+        tr.add("T_SHARE_REEL", "PROMPT-A", "REPLY-A", "gemini-3.5-flash-lite")
+        t["now"] -= 100                                     # clock jumps backwards
+        tr.add("T_POST", "PROMPT-B", "REPLY-B", "gemini-3.5-flash-lite")
+        t["now"] += 500
+        tr.add("T_OVERLAY", "PROMPT-C", "REPLY-C", "m", ok=False)
+        rows = [json.loads(l) for l in open(tr.jsonl, encoding="utf-8")]
+        ts = [r_["t"] for r_ in rows]
+        self.assertEqual(ts, sorted(ts))
+        self.assertAlmostEqual(ts[0], 12.3, places=2)
+        txt = open(tr.txt, encoding="utf-8").read()
+        self.assertIn("T+00:00:12.300", txt)
+        self.assertIn("PROMPT-A", txt); self.assertIn("REPLY-C", txt); self.assertIn("FAILED", txt)
+
+    def test_a_transcript_moment_maps_to_the_chunk_that_shows_it(self):
+        R, rec, rc, t, folder = self.mk()
+        tr = R.Transcript(folder, rc)
+        for sec in range(16):
+            rec.step()
+            if sec == 7:
+                tr.add("T_SHARE_REEL", "p", "r", "m")
+            t["now"] += 1.0
+        row = json.loads(open(tr.jsonl, encoding="utf-8").readline())
+        starts = sorted(int(R.CHUNK_RE.match(os.path.basename(p)).group(1)) for p in rec.chunks)
+        chunk_start = max(s for s in starts if s <= row["t"])
+        self.assertEqual(chunk_start, 5)
+        self.assertIn("video chunk T%06ds+" % chunk_start, open(tr.txt, encoding="utf-8").read())
+
+    def test_encoder_failure_kills_the_recorder_thread_silently(self):
+        import threading, time as _t
+        def bad(frames, path):
+            raise RuntimeError("encoder exploded")
+        R, rec, rc, t, folder = self.mk(encoder=bad)
+        rec.sleep = lambda s: _t.sleep(0.001)
+        rec.chunk_seconds = 2.0
+        g0 = rec.grab
+        def ticking():
+            t["now"] += 1.0                                  # the run clock moves on with every frame
+            return g0()
+        rec.grab = ticking
+        rec.start()
+        for _ in range(500):
+            if rec.dead:
+                break
+            _t.sleep(0.01)
+        self.assertTrue(rec.dead)
+        rec.thread.join(2)
+        self.assertFalse(rec.thread.is_alive())                  # the thread ended, nothing escaped to the caller
+        self.assertIn("stopped itself", open(os.path.join(folder, "recorder.log"), encoding="utf-8").read())
+
+    def test_grab_errors_never_stop_the_recorder(self):
+        R, rec, rc, t, folder = self.mk()
+        def boom():
+            raise RuntimeError("screenshot is completely black")
+        rec.grab = boom
+        self.drive(rec, t, 40)
+        self.assertFalse(rec.dead)
+        self.assertEqual(rec.frames_grabbed, 0)
+
+    def test_disk_cap_deletes_oldest_chunks(self):
+        R, rec, rc, t, folder = self.mk(max_mb=0.0001)
+        self.drive(rec, t, 30)
+        self.assertLessEqual(len(rec.chunks), 2)
+        self.assertEqual(sorted(f for f in os.listdir(folder) if f.endswith(".gif")), sorted(os.path.basename(p) for p in rec.chunks))
+
+    def test_telegram_send_never_blocks_and_failures_are_swallowed(self):
+        import threading, time as _t
+        R, rec, rc, t, folder = self.mk()
+        gate = threading.Event()
+        sent = []
+        def post(method, fields, field, filename, data):
+            gate.wait(5)
+            sent.append((method, fields["chat_id"], filename))
+            raise OSError("https://api.telegram.org/bot123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/send blocked")
+        sender = R.TelegramSender("123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "-5515055082", R.RecLog(folder), post=post, sleep=lambda s: None, max_queue=3)
+        sender.start()
+        p = os.path.join(folder, "x.gif")
+        open(p, "wb").write(b"GIF89a")
+        t0 = _t.time()
+        for _ in range(20):
+            sender.send_chunk(p, "c")                       # the worker is stuck in post(): these must still return at once
+        self.assertLess(_t.time() - t0, 0.5)
+        self.assertLessEqual(sender.q.qsize(), 3)
+        gate.set()
+        for _ in range(200):
+            if sender.failed >= 4:
+                break
+            _t.sleep(0.01)
+        sender.stop()
+        self.assertGreaterEqual(sender.failed, 1)
+        self.assertEqual(sent[0][1], "-5515055082")
+        log = open(os.path.join(folder, "recorder.log"), encoding="utf-8").read()
+        self.assertNotIn("AAAAAAAAAAAA", log)               # the token never reaches a log
+        self.assertNotIn("123456:", log)
+
+    def test_sender_without_a_token_is_off(self):
+        R, rec, rc, t, folder = self.mk()
+        s = R.TelegramSender(None, "-1", R.RecLog(folder))
+        s.start()
+        s.send_chunk("nofile.gif")
+        self.assertFalse(s.active)
+        self.assertTrue(s.q.empty())
+
+    def test_run_recording_bundle_never_raises(self):
+        import tempfile, time as _t
+        from fbshare import recorder as R
+        s = Settings()
+        s.recording_transcript_every = 0.5
+        def grab():
+            raise RuntimeError("no window")
+        def post(*a, **k):
+            raise OSError("no network")
+        rr = R.RunRecording(tempfile.mkdtemp(), "run-x", grab, s, token="123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", chat_id="-5515055082",
+                            sleep=lambda s_: _t.sleep(0.001), post=post)
+        rr.start()
+        rr.on_exchange("T_POST", "prompt", "reply", "m", True)
+        _t.sleep(0.2)
+        rr.stop()
+        self.assertTrue(os.path.exists(os.path.join(rr.folder, "gemini_chat.txt")))
+
+    def test_run_recording_with_unwritable_folder_is_just_off(self):
+        from fbshare import recorder as R
+        rr = R.RunRecording("/proc/definitely/not/writable", "run-x", lambda: None, Settings())
+        rr.start()
+        rr.on_exchange("T", "p", "r")
+        rr.stop()
+
+    def test_vision_callback_gets_prompt_and_full_reply_and_cannot_break_the_call(self):
+        got = []
+        def http(url, headers, body):
+            return 200, json.dumps({"candidates": [{"content": {"parts": [{"text": '{"page_state":"normal","found":true,"x":1,"y":2,"confidence":0.9,"text":"ok"}'}]}}]})
+        clock = Clock()
+        v = GeminiVision(DB(":memory:"), Settings(), lambda: ["k"], http=http, clock=clock.now, sleep=clock.sleep)
+        v.on_exchange = lambda task, p, r, m, ok: got.append((task, p, r, m, ok))
+        res = v.ask(b"x", "TASK-TEXT")
+        self.assertTrue(res["found"])
+        self.assertEqual(got[0][0], "TASK-TEXT")
+        self.assertTrue(got[0][1].startswith("You look at ONE screenshot") and got[0][1].endswith("TASK-TEXT"))
+        self.assertIn('"found":true', got[0][2])
+        v2 = GeminiVision(DB(":memory:"), Settings(), lambda: ["k"], http=http, clock=clock.now, sleep=clock.sleep)
+        def raising(*a):
+            raise RuntimeError("callback bug")
+        v2.on_exchange = raising
+        self.assertTrue(v2.ask(b"x", "T")["found"])
+
+    def test_main_start_recording_is_off_by_setting_and_never_raises(self):
+        from fbshare import main as M
+        s = Settings(); s.recording_enabled = False
+        self.assertIsNone(M.start_recording(s, {}, None, None, None))
+        s2 = Settings(); s2.recording_enabled = True
+        self.assertIsNone(M.start_recording(s2, {"recording": {"enabled": False}}, None, None, None))
+        self.assertIsNone(M.start_recording(s2, None, None, None, None))        # bad input: swallowed
+
+    def test_task_names_for_the_transcript(self):
+        from fbshare import main as M
+        from fbshare import driver as D
+        self.assertEqual(M._task_name(D.T_SHARE_REEL), "T_SHARE_REEL")
+        self.assertEqual(M._task_name("the row for the profile or page named exactly: x"), "T_ROW_CLICK")
 
 
 

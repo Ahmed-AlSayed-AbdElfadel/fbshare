@@ -8,6 +8,8 @@
   python -m fbshare.main set-update-key PUBLIC_KEY_HEX    # once: the key that signed updates must match
   python -m fbshare.main mark-shared GROUP_ID POST_URL [YYYY-MM-DD]   # record a share you did by hand
   python -m fbshare.main resolve GROUP_ID posted|rejected   # settle a pending group after checking it by hand
+  python -m fbshare.main set-telegram-token   # once: the Telegram bot token for the monitoring group (hidden input, encrypted)
+  python -m fbshare.main telegram-test         # sends one test message to the group
   python -m fbshare.main calibrate     # ONCE: record the click boxes (mandatory before run)
   python -m fbshare.main update        # check for a newer version now (also happens automatically before every run)
   python -m fbshare.main run [--live]   # default is DRY RUN: moves and checks, stops before the final Post click
@@ -177,6 +179,42 @@ def _auto_monitor(cfg, spawn=None, sleep=time.sleep, out=print):
     return proc
 
 
+def _task_name(task, names={}):
+    if not names:
+        from . import driver as _d
+        names.update({v: n for n, v in vars(_d).items() if n.startswith("T_") and isinstance(v, str)})
+    if task in names:
+        return names[task]
+    if task.startswith("the row for the profile or page named"):
+        return "T_ROW_CLICK"
+    if task.startswith("After posting"):
+        return "T_AFTER_POST"
+    return "ad-hoc: " + task[:40]
+
+
+def start_recording(s, cfg, d, be, vis, token=None, chat_id=None):
+    """Window GIF chunks + Gemini chat transcript (+ Telegram when a token is set). Never raises, never blocks the run."""
+    try:
+        rc = cfg.get("recording") or {}
+        if not s.recording_enabled or rc.get("enabled") is False:
+            return None
+        from .recorder import RunRecording
+        token = token if token is not None else secrets_store.load_telegram_token()
+        chat = chat_id or rc.get("telegram_chat_id") or s.telegram_chat_id
+
+        def grab():
+            r = getattr(d, "last_window_rect", None)
+            return be._grab(*r) if r else None
+        rec = RunRecording(s.log_dir, "run-" + datetime.now().strftime("%Y%m%d-%H%M%S"), grab, s, token, chat)
+        if not rec.ok:
+            return None
+        vis.on_exchange = lambda task, p, r, m, ok: rec.on_exchange(_task_name(task), p, r, m, ok)
+        rec.start()
+        return rec
+    except Exception:
+        return None
+
+
 def run(live=False):
     from .vision import GeminiVision
     from .human import PyAutoGuiBackend
@@ -216,6 +254,9 @@ def run(live=False):
     d = Driver(db, s, be, vis, mon, rng=rng, captions=cfg.get("captions", {}), post_urls=cfg.get("post_urls", {}), page_names=cfg.get("page_names", {}), calib=calib,
                ask=interact.ask_with_timeout)
     d.params = None
+    rec = start_recording(s, cfg, d, be, vis)
+    if rec is not None:
+        print("التسجيل شغال:", rec.folder, "| تليجرام:", "شغال" if rec.sender is not None else "مقفول (مفيش توكن)")
     plan = plan_day(db, cfg["pages"], day, day_index, time.time(), rng, cycle_days=s.cycle_days, post_keys=cfg.get("post_urls", {}))
     sessions = interleave_sessions(plan, rng, s.session_size)
     prev = json.loads(db.get_meta("prev_window_starts") or "[]")
@@ -252,6 +293,8 @@ def run(live=False):
         if s.dry_run:
             print("DRY RUN finished: %d of %d groups reached the final screen (Post was NOT clicked). Review dryrun_shots/." % (d.dry_ok, d.dry_tries))
     finally:
+        if rec is not None:
+            rec.stop()
         mon.daily_summary(db, day)
         export_lists(db)
 
@@ -309,6 +352,19 @@ if __name__ == "__main__":
         out = os.path.join(s.log_dir, "timelapse-%s.gif" % _dt.now().strftime("%Y-%m-%d"))
         make_gif(shots, out)
         print("اتعمل التسجيل:", out)
+    elif a[0] == "set-telegram-token":
+        import getpass
+        t = getpass.getpass("Paste the Telegram bot token (hidden), then Enter: ").strip()
+        if not re.match(r"^\d{6,}:[A-Za-z0-9_\-]{20,}$", t):
+            raise SystemExit("ده مش شكل توكن بوت تليجرام (رقم:حروف). مفيش حاجة اتحفظت.")
+        secrets_store.save_key(t, path=secrets_store.TELEGRAM_FILE)
+        print("Saved (encrypted for this Windows user).")
+    elif a[0] == "telegram-test":
+        from .recorder import telegram_test
+        tok = secrets_store.load_telegram_token()
+        if not tok:
+            raise SystemExit("مفيش توكن. شغّل الأول: py -m fbshare.main set-telegram-token")
+        print(telegram_test(tok, (load_cfg().get("recording") or {}).get("telegram_chat_id") or Settings().telegram_chat_id))
     elif a[0] == "set-update-key":     # python -m fbshare.main set-update-key <64-hex PUBLIC key>   (once; the key never comes from an update)
         from . import signing
         key = (a[1] if len(a) > 1 else "").strip()

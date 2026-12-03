@@ -167,6 +167,7 @@ class Driver:
                 try:
                     r = self.b.window_rect()
                     self._flush_focus()
+                    self.last_window_rect = r            # read only by the recorder thread (it must never call window_rect itself)
                     return r
                 except RuntimeError:
                     self._flush_focus()

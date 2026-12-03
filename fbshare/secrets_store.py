@@ -4,6 +4,18 @@ import os
 import sys
 
 KEY_FILE = os.path.join(os.path.expanduser("~"), ".fbshare_gemini.key")
+TELEGRAM_FILE = os.path.join(os.path.expanduser("~"), ".fbshare_telegram.key")   # the Telegram bot token (DPAPI-encrypted, never in the repo or config.json)
+
+
+def load_telegram_token():
+    env = (os.environ.get("FBSHARE_TELEGRAM_TOKEN") or "").strip()
+    if env:
+        return env
+    try:
+        k = load_keys(TELEGRAM_FILE, use_env=False)
+        return k[0] if k else None
+    except Exception:
+        return None
 
 
 def _dpapi(data: bytes, protect: bool) -> bytes:

@@ -110,6 +110,7 @@ class GeminiVision:
         self.limiter = RateLimiter(settings.vision_rpm_internal, clock, sleep)
         self.failures = {}
         self.calls = 0
+        self.on_exchange = None           # optional callback(task, prompt_text, reply_text, model, ok): the Gemini chat transcript. Never allowed to break a call
         self.last_errors = []             # (model, HTTP status, short error text) of failed tries: shown when vision gives up; never the key or the image
 
     def qday(self):
@@ -194,6 +195,15 @@ class GeminiVision:
         return ("\n\nBackground only (what the program did in the last steps; the screenshot is the only truth, never copy a coordinate from here "
                 "and never change the JSON answer format because of it): " + c[:400])
 
+    def _emit(self, task, ptext, reply, model, ok):
+        cb = self.on_exchange
+        if cb is None:
+            return
+        try:
+            cb(task, ptext, reply, model, ok)
+        except Exception:
+            pass
+
     def ask(self, jpeg: bytes, task: str):
         day = self.qday()
         if getattr(self, "_fday", None) != day:      # failures reset when the quota day rolls over
@@ -211,8 +221,9 @@ class GeminiVision:
                 if time.time() - t0 > 120:          # a share dialog must never sit open for minutes on a flaky model
                     raise VisionUnavailable("vision deadline (120 s) exceeded")
                 self.limiter.wait()
+                ptext = PROMPT + task + self._context()
                 body = json.dumps({
-                    "contents": [{"parts": [{"text": PROMPT + task + self._context()},
+                    "contents": [{"parts": [{"text": ptext},
                                             {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}}]}],
                     "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
                 }).encode()
@@ -230,10 +241,12 @@ class GeminiVision:
                         res = parse_json(text)
                         self.failures.pop(name, None)
                         res["model"] = m["id"]
+                        self._emit(task, ptext, text, m["id"], True)
                         return res
                     except Exception:
                         status = -1
                 self.last_errors.append((m["id"], status, self._short(txt, keys)))
+                self._emit(task, ptext, "HTTP %s: %s" % (status, self._short(txt, keys)), m["id"], False)
                 if status == 429:
                     self._fail(name, hard=True)
                     break

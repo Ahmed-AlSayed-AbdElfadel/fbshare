@@ -55,6 +55,13 @@ class Settings:
     monitor_quality: int = 60
     monitor_daily_cap_bytes: int = 5_000_000
     calibration_path: str = "calibration.json"
+    recording_enabled: bool = True          # v3.3.13: window GIF chunks + Gemini chat transcript in logs/recordings/<run-id>/
+    recording_frame_interval: float = 1.0   # one frame per second ...
+    recording_chunk_seconds: float = 5.0    # ... packed into one small GIF every 5 seconds
+    recording_width: int = 480
+    recording_max_mb: float = 300.0         # oldest chunks are deleted above this size
+    recording_transcript_every: float = 180.0   # seconds between transcript snapshots sent to Telegram
+    telegram_chat_id: str = "-5515055082"   # the monitoring group; the bot token is NOT here (see set-telegram-token)
     dryrun_dir: str = "dryrun_shots"
     sig_tolerance: float = 28.0           # mean gray-level difference (0-255) allowed between calibration and the screen before a click
     dry_run: bool = True                   # stop before the final Post click
