@@ -75,6 +75,23 @@ class Transcript:
         self.lock = threading.Lock()
         self.count = 0
 
+    def note(self, seconds, reason):
+        """A wait the program made (limiter, slow Gemini reply, sleep): one short line, same run clock. Explains why the screen looks still."""
+        try:
+            rel = self.rc.rel()
+            wall = self.rc.wall(rel)
+            reason = scrub(reason)
+            line = "[%s | %s | WAIT %.1f s] %s\n%s\n" % (RunClock.fmt(rel), wall.strftime("%H:%M:%S"), seconds, reason, "-" * 70)
+            with self.lock:
+                os.makedirs(self.folder, exist_ok=True)
+                with open(self.txt, "a", encoding="utf-8") as f:
+                    f.write(line)
+                with open(self.jsonl, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"t": round(rel, 3), "wall": wall.isoformat(timespec="milliseconds"), "task": "WAIT", "seconds": round(seconds, 1),
+                                        "reason": reason}, ensure_ascii=False) + "\n")
+        except Exception as e:
+            self.log("transcript note failed: %s" % type(e).__name__)
+
     def add(self, task_name, prompt, reply, model="", ok=True):
         try:
             rel = self.rc.rel()
@@ -305,7 +322,7 @@ class Recorder:
                 rel = self.rc.rel()
                 if img.width > self.width:
                     from PIL import Image
-                    img = img.resize((self.width, max(1, int(img.height * self.width / img.width))), Image.BILINEAR)
+                    img = img.resize((self.width, max(1, int(img.height * self.width / img.width))), Image.LANCZOS)
                 self.frames.append((rel, img.convert("RGB")))
                 self.frames_grabbed += 1
         except Exception as e:                # a black/locked screen or a moved window: skip the frame, keep going (logged 1, 2, 4, 8 ... times)
@@ -428,6 +445,10 @@ class RunRecording:
         except Exception as e:
             self.log("snapshot failed: %s" % type(e).__name__)
             return last_count
+
+    def on_wait(self, seconds, reason):
+        if self.ok:
+            self.transcript.note(seconds, reason)
 
     def on_exchange(self, task_name, prompt, reply, model="", ok=True):
         if self.ok:

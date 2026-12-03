@@ -192,6 +192,22 @@ def save_chat_id(chat_id, path="config.json"):
     json.dump(cfg, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
+def make_wait_hook(mon, holder):
+    """vision/driver call this for a long wait: one event "wait" in the log, plus a line in the transcript when recording runs. Never raises."""
+    def hook(seconds, reason):
+        try:
+            mon.log(event="wait", seconds=round(seconds, 1), reason=str(reason)[:200])
+        except Exception:
+            pass
+        try:
+            rec = holder.get("rec")
+            if rec is not None:
+                rec.on_wait(seconds, reason)
+        except Exception:
+            pass
+    return hook
+
+
 def _task_name(task, names={}):
     if not names:
         from . import driver as _d
@@ -276,7 +292,12 @@ def run(live=False):
     d = Driver(db, s, be, vis, mon, rng=rng, captions=cfg.get("captions", {}), post_urls=cfg.get("post_urls", {}), page_names=cfg.get("page_names", {}), calib=calib,
                ask=interact.ask_with_timeout)
     d.params = None
+    holder = {"rec": None}
+    hook = make_wait_hook(mon, holder)
+    vis.on_wait = hook
+    d.on_wait = lambda sec, why: (holder["rec"].on_wait(sec, why) if holder["rec"] is not None else None)     # the driver logs its own "wait" event
     rec = start_recording(s, cfg, d, be, vis)
+    holder["rec"] = rec
     if rec is not None:
         print("التسجيل شغال:", rec.folder, "| تليجرام:", "شغال" if rec.sender is not None else "مقفول (مفيش توكن)")
     plan = plan_day(db, cfg["pages"], day, day_index, time.time(), rng, cycle_days=s.cycle_days, post_keys=cfg.get("post_urls", {}))

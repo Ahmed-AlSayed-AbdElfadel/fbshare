@@ -112,7 +112,10 @@ class Driver:
                  captions=None, post_urls=None, local_hour=None, page_names=None, calib=None, ask=None, out=print):
         self.db, self.s, self.b, self.v, self.mon = db, settings, backend, vision, monitor
         self.rng = rng or random.Random()
-        self.clock, self.sleep = clock, sleep
+        self.clock = clock
+        self.on_wait = None                      # callback(seconds, reason): set by main so long sleeps are explained in the log/transcript
+        self._raw_sleep = sleep
+        self.sleep = self._sleep_noting
         self.captions = captions or {}      # page -> list of phrasings
         self.post_urls = post_urls or {}    # page -> url of today's post to share
         self.page_names = page_names or {}  # page -> Facebook identity name the share must be made AS (empty = personal account mode)
@@ -144,6 +147,19 @@ class Driver:
     # ------------------------------------------------------------------ helpers
     def day(self):
         return datetime.fromtimestamp(self.clock()).strftime("%Y-%m-%d")
+
+    def _sleep_noting(self, seconds):
+        """Every Driver sleep goes through here: a long one is written down (event "wait") so stillness never looks like a freeze."""
+        try:
+            if seconds >= getattr(self.s, "wait_note_seconds", 8.0):
+                import sys as _sys
+                why = "sleep in " + _sys._getframe(1).f_code.co_name
+                self.mon.log(event="wait", seconds=round(seconds, 1), reason=why, group=getattr(self, "cur_group", None))
+                if self.on_wait:
+                    self.on_wait(seconds, why)
+        except Exception:
+            pass
+        return self._raw_sleep(seconds)
 
     def wait_unlocked(self, max_wait=900):
         waited = 0

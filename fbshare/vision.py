@@ -43,16 +43,26 @@ class RateLimiter:
     def __init__(self, rpm, clock=time.time, sleep=time.sleep):
         self.rpm, self.clock, self.sleep = rpm, clock, sleep
         self.t = deque()
+        self.on_wait = None               # callback(seconds, reason) when a wait was long enough to look like a freeze
+        self.note_after = 8.0
 
     def wait(self):
+        slept = 0.0
         while True:
             now = self.clock()
             while self.t and now - self.t[0] >= 60:
                 self.t.popleft()
             if len(self.t) < self.rpm:
                 self.t.append(now)
+                if slept >= self.note_after and self.on_wait:
+                    try:
+                        self.on_wait(slept, "rate limit: %d Gemini calls per minute, waiting for the oldest to age out" % self.rpm)
+                    except Exception:
+                        pass
                 return
-            self.sleep(max(0.05, 60 - (now - self.t[0])))
+            d = max(0.05, 60 - (now - self.t[0]))
+            slept += d
+            self.sleep(d)
 
 
 PROMPT = """You look at ONE screenshot of Facebook in Chrome and help a program click. Reply with JSON only:
@@ -110,6 +120,9 @@ class GeminiVision:
         self.limiter = RateLimiter(settings.vision_rpm_internal, clock, sleep)
         self.failures = {}
         self.calls = 0
+        self.on_wait = None               # optional callback(seconds, reason): long waits (limiter, slow reply) so stillness is explained
+        self.limiter.on_wait = lambda sec, why: self._wait_note(sec, why)
+        self.limiter.note_after = getattr(settings, "wait_note_seconds", 8.0)
         self.on_exchange = None           # optional callback(task, prompt_text, reply_text, model, ok): the Gemini chat transcript. Never allowed to break a call
         self.last_errors = []             # (model, HTTP status, short error text) of failed tries: shown when vision gives up; never the key or the image
 
@@ -195,6 +208,15 @@ class GeminiVision:
         return ("\n\nBackground only (what the program did in the last steps; the screenshot is the only truth, never copy a coordinate from here "
                 "and never change the JSON answer format because of it): " + c[:400])
 
+    def _wait_note(self, sec, why):
+        cb = self.on_wait
+        if cb is None:
+            return
+        try:
+            cb(sec, why)
+        except Exception:
+            pass
+
     def _emit(self, task, ptext, reply, model, ok):
         cb = self.on_exchange
         if cb is None:
@@ -228,10 +250,14 @@ class GeminiVision:
                     "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
                 }).encode()
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{m['id']}:generateContent"
+                t_http = self.clock()
                 try:
                     status, txt = self.http(url, {"Content-Type": "application/json", "x-goog-api-key": keys[ki]}, body)
                 except Exception as ex:
                     status, txt = 0, "network error: " + type(ex).__name__
+                took = self.clock() - t_http
+                if took >= getattr(self.s, "wait_note_seconds", 8.0):
+                    self._wait_note(took, "Gemini answered slowly (%s, HTTP %s)" % (m["id"], status))
                 self.calls += 1
                 self.db.quota_inc(day, name)
                 if status == 200:

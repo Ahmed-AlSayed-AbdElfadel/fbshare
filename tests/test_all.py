@@ -3654,5 +3654,127 @@ class T58_recording_before_chrome_is_known(unittest.TestCase):
         self.assertEqual(vals, {"chat_id": b"-1", "text": b"hello"})
 
 
+class T59_wait_heartbeat_and_quality(unittest.TestCase):
+    def test_quality_defaults(self):
+        st = Settings()
+        self.assertEqual(st.recording_width, 720)
+        self.assertEqual(st.recording_frame_interval, 0.5)
+        self.assertEqual(st.wait_note_seconds, 8.0)
+
+    def test_two_fps_gives_ten_frames_per_5s_chunk_at_720(self):
+        import tempfile
+        from fbshare import recorder as R
+        from PIL import Image
+        folder = tempfile.mkdtemp()
+        t = {"now": 1_780_000_000.0}
+        rc = R.RunClock(lambda: t["now"])
+        n = {"i": 0}
+        def grab():
+            n["i"] += 1                                      # Pillow merges identical frames, so every frame differs
+            return Image.new("RGB", (1920, 1020), (n["i"] * 11 % 250, 9, 9))
+        rec = R.Recorder(folder, grab, rc, R.RecLog(folder), interval=0.5, chunk_seconds=5.0, width=720, sleep=lambda s: None)
+        for _ in range(22):
+            rec.step()
+            t["now"] += 0.5
+        self.assertEqual(len(rec.chunks), 2)
+        im = Image.open(rec.chunks[0])
+        self.assertEqual((im.n_frames, im.width), (10, 720))
+        self.assertEqual([int(R.CHUNK_RE.match(os.path.basename(p)).group(1)) for p in rec.chunks], [0, 5])
+
+    def test_limiter_reports_a_long_wait_but_not_a_short_one(self):
+        from fbshare.vision import RateLimiter
+        c = Clock()
+        got = []
+        lim = RateLimiter(3, c.now, c.sleep)
+        lim.on_wait = lambda sec, why: got.append((sec, why))
+        for _ in range(3):
+            lim.wait()
+        self.assertEqual(got, [])
+        lim.wait()                                          # the 4th call in a minute must wait about 60 s
+        self.assertEqual(len(got), 1)
+        self.assertGreater(got[0][0], 50)
+        self.assertIn("rate limit", got[0][1])
+
+    def test_slow_gemini_reply_is_reported(self):
+        c = Clock()
+        got = []
+        def http(url, headers, body):
+            c.sleep(12)
+            return 200, json.dumps({"candidates": [{"content": {"parts": [{"text": '{"page_state":"normal","found":false,"confidence":0.9}'}]}}]})
+        v = GeminiVision(DB(":memory:"), Settings(), lambda: ["k"], http=http, clock=c.now, sleep=c.sleep)
+        v.on_wait = lambda sec, why: got.append((sec, why))
+        v.ask(b"x", "T")
+        self.assertEqual(len(got), 1)
+        self.assertIn("slowly", got[0][1])
+
+    def test_wait_callback_errors_never_break_vision(self):
+        c = Clock()
+        def http(url, headers, body):
+            c.sleep(12)
+            return 200, json.dumps({"candidates": [{"content": {"parts": [{"text": '{"page_state":"normal","found":false}'}]}}]})
+        v = GeminiVision(DB(":memory:"), Settings(), lambda: ["k"], http=http, clock=c.now, sleep=c.sleep)
+        def bad(*a):
+            raise RuntimeError("x")
+        v.on_wait = bad
+        v.ask(b"x", "T")
+
+    def test_driver_long_sleep_is_logged_short_one_is_not(self):
+        import glob
+        e = make_env(NAMES[:3])
+        got = []
+        e["d"].on_wait = lambda sec, why: got.append((sec, why))
+        e["d"].sleep(3)
+        self.assertEqual(got, [])
+        e["d"].sleep(12)
+        self.assertEqual(len(got), 1)
+        self.assertIn("test_driver_long_sleep", got[0][1])             # the reason names the code that slept
+        evs = []
+        for f in glob.glob(os.path.join(e["mon"].dir, "log-*.jsonl")):
+            evs += [json.loads(l) for l in open(f, encoding="utf-8")]
+        w = [x for x in evs if x.get("event") == "wait"]
+        self.assertEqual(len(w), 1)
+        self.assertEqual(w[0]["seconds"], 12.0)
+
+    def test_driver_sleep_still_sleeps_and_callback_errors_are_ignored(self):
+        e = make_env(NAMES[:3])
+        def bad(*a):
+            raise RuntimeError("x")
+        e["d"].on_wait = bad
+        t0 = e["clock"].now()
+        e["d"].sleep(20)
+        self.assertAlmostEqual(e["clock"].now() - t0, 20, places=3)
+
+    def test_transcript_wait_line_uses_the_run_clock(self):
+        import tempfile
+        from fbshare import recorder as R
+        f = tempfile.mkdtemp()
+        t = {"now": 1_780_000_000.0}
+        tr = R.Transcript(f, R.RunClock(lambda: t["now"]))
+        t["now"] += 30
+        tr.add("T_POST", "p", "r", "m")
+        t["now"] += 40
+        tr.note(38.5, "rate limit: 12 Gemini calls per minute")
+        rows = [json.loads(l) for l in open(tr.jsonl, encoding="utf-8")]
+        self.assertEqual([r["task"] for r in rows], ["T_POST", "WAIT"])
+        self.assertLess(rows[0]["t"], rows[1]["t"])
+        self.assertIn("WAIT 38.5 s", open(tr.txt, encoding="utf-8").read())
+
+    def test_main_wait_hook_logs_and_feeds_the_transcript_and_never_raises(self):
+        from fbshare import main as M
+        logged, notes = [], []
+        class Mon:
+            def log(self, **kw): logged.append(kw)
+        class Rec:
+            def on_wait(self, s, r): notes.append((s, r))
+        h = M.make_wait_hook(Mon(), {"rec": Rec()})
+        h(12.34, "why")
+        self.assertEqual(logged[0]["event"], "wait"); self.assertEqual(logged[0]["seconds"], 12.3)
+        self.assertEqual(notes, [(12.34, "why")])
+        M.make_wait_hook(Mon(), {"rec": None})(9, "x")
+        class BadMon:
+            def log(self, **kw): raise OSError("disk")
+        M.make_wait_hook(BadMon(), {"rec": Rec()})(9, "x")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

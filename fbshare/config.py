@@ -56,10 +56,11 @@ class Settings:
     monitor_daily_cap_bytes: int = 5_000_000
     calibration_path: str = "calibration.json"
     recording_fullscreen_fallback: bool = True   # no Chrome rectangle known yet (e.g. paused at the first check): record the whole desktop instead of nothing
+    wait_note_seconds: float = 8.0          # a wait (limiter, slow Gemini, sleep) at least this long is written to the log as event "wait" and to the transcript
     recording_enabled: bool = True          # v3.3.13: window GIF chunks + Gemini chat transcript in logs/recordings/<run-id>/
-    recording_frame_interval: float = 1.0   # one frame per second ...
+    recording_frame_interval: float = 0.5   # two frames per second ...
     recording_chunk_seconds: float = 5.0    # ... packed into one small GIF every 5 seconds
-    recording_width: int = 480
+    recording_width: int = 720
     recording_max_mb: float = 300.0         # oldest chunks are deleted above this size
     recording_transcript_every: float = 180.0   # seconds between transcript snapshots sent to Telegram
     telegram_chat_id: str = "-5515055082"   # the monitoring group; the bot token is NOT here (see set-telegram-token)
