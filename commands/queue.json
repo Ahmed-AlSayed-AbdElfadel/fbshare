@@ -10,5 +10,9 @@
  {
   "cmd": "{\"args\":{},\"exp\":1796312279,\"id\":3,\"kind\":\"start\",\"timeout\":120}",
   "sig": "cd5b8fb4e12c7024a8a91efb03ee50b9d644abe97d34c81849f4bd2c46227f9f7110f369528434cb4c5e8e7d3ce1d5f49ab1f53b521098d750b80fd8950f7303"
+ },
+ {
+  "cmd": "{\"args\":{},\"exp\":1796312524,\"id\":4,\"kind\":\"status\",\"timeout\":60}",
+  "sig": "6b1dc27f98600f93f0c3ad04ba37c01bc141dec220f4f8cb57aa8b06fb31a4f8b15546a1eb80ef7bdc2635c00a5fac18e0261d1a000851c51f0df67dd655880f"
  }
 ]
