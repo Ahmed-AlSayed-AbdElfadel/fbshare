@@ -411,12 +411,12 @@ class T26_more(unittest.TestCase):
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
 
     def test_guard_at_post_button(self):
-        e = make_env(NAMES[:3])
+        e = make_env(NAMES[:3], page_names={"p1": "My Page"}, identity="My Page")
         orig = e["vis"].ask
         def swap(j, t):
             from fbshare import driver as D
             if t == D.T_FINAL:
-                e["w"].chosen = "Some Other Group"        # dialog selection changed after the first guard
+                e["w"].identity = "Some Other Page"       # posting identity changed after the earlier guard
             return orig(j, t)
         e["vis"].ask = swap
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
@@ -677,11 +677,30 @@ class T30_calibrated_flow(unittest.TestCase):
         e = make_env(NAMES[:3], has_next=False)
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
         self.assertNotIn("next", e["w"].steps)
-        # calibrated next but the screen has none -> read says absent -> skip, never a blind click
+        # calibrated next but the screen has none (composer opens straight away) -> read says absent -> no click on next,
+        # the composer/identity checks decide
         e2 = make_env(NAMES[:3], has_next=True)
         e2["w"].has_next = False
-        self.assertEqual(e2["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e2["d"].share_one("p1", "p1-d", "g0"), "posted")
         self.assertNotIn("next", e2["w"].steps)
+
+    def test_first_result_two_looks_must_agree(self):
+        e = make_env(["Cairo Bags", "Cairo Bags Market"])
+        e["w"].flip_second_look = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e["w"].post_clicks, 0)
+        self.assertNotIn("result1", e["w"].steps)
+
+    def test_composer_without_group_name_is_fine(self):
+        from fbshare import driver as D
+        self.assertFalse(hasattr(D, "T_DEST"))
+        for t in (D.T_PREVIEW, D.T_FINAL, D.T_WHO):
+            self.assertNotIn("GROUP NAME", t)
+        for t in (D.T_MENU_OR_PICKER, D.T_PICKER):
+            self.assertIn("مشاركة في مجموعة", t)
+        self.assertIn("إنشاء منشور", D.T_PREVIEW)
+        self.assertIn("إنشاء منشور", D.T_OVERLAY)
+        self.assertIn("مشاركة في مجموعة", D.T_OVERLAY)
 
     def test_screen_changes_midway_stops(self):
         from fbshare import driver as D

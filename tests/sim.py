@@ -305,7 +305,11 @@ class SimVision:
             base["text"] = "picker" if w.screen == "picker" else "none"
             return base
         if task == D.T_FIRST_RESULT:
-            base["text"] = w.results[0] if (w.screen == "results" and w.results) else ""
+            r0 = w.results[0] if (w.screen == "results" and w.results) else ""
+            n = w.truncate_len
+            base["text"] = (r0[:n] + "...") if (n and len(r0) > n) else r0
+            if getattr(w, "flip_second_look", False) and w.screen == "results" and len(w.results) > 1:
+                w.results = w.results[1:] + w.results[:1]      # the list reshuffles between the two looks
             return base
         if task == D.T_NEXT:
             base["text"] = ("enabled" if w.next_enabled else "disabled") if w.screen == "picked" else "absent"
@@ -313,14 +317,11 @@ class SimVision:
         if task == D.T_PREVIEW:
             base["text"] = "preview" if w.screen == "preview" else "none"
             return base
-        if task == D.T_DEST:
-            base["text"] = self.shown()
-            return base
         if task == D.T_WHO:
             base["text"] = w.identity or ""
             return base
         if task == D.T_FINAL:
-            base["text"] = self.shown() + " || " + (w.identity or "")
+            base["text"] = (w.identity or "")
             base["found"] = w.screen == "preview"
             return base
         if task == D.T_OVERLAY:

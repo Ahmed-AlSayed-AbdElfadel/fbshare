@@ -14,19 +14,19 @@ from .vision import VisionUnavailable
 
 
 # ---- read tasks (screenshot text reads; clicks are NOT vision-located any more). Arabic UI labels in quotes.
-T_MENU_OR_PICKER = ("Is a share MENU or the group PICKER visible? The picker is the screen titled \"مشاركة مع\" with a search field \"بحث\" and checkboxes. "
+T_MENU_OR_PICKER = ("Is a share MENU or the group PICKER visible? The picker is the screen titled \"مشاركة مع\" or \"مشاركة في مجموعة\" with a search field \"بحث\" and a list of groups. "
                     "Put exactly 'menu' if a small menu of share options is shown, 'picker' if the group picker is shown, otherwise 'none'.")
-T_PICKER = "Is the group PICKER visible (title \"مشاركة مع\", search field \"بحث\")? Put exactly 'picker' if yes, otherwise 'none'."
+T_PICKER = "Is the group PICKER visible (title \"مشاركة مع\" or \"مشاركة في مجموعة\", search field \"بحث\")? Put exactly 'picker' if yes, otherwise 'none'."
 T_FIRST_RESULT = ("Read the title of the FIRST group row in the list under the search field \"بحث\". Put only that title in text, exactly as written, "
                   "including a trailing '...' if it is cut off. Do NOT read the text typed in the search field.")
-T_NEXT = ("Look at the bottom button \"التالي\". Put exactly 'enabled' if it is blue/active, 'disabled' if it is grey, 'absent' if there is no such button.")
-T_PREVIEW = ("Is the final share preview visible: a screen with a blue \"نشر\" button, the posting name and the group name? Put exactly 'preview' if yes, otherwise 'none'. "
-             "A screen with a \"التالي\" button is NOT the preview.")
-T_DEST = ("Read the name of the GROUP the post will be published in, shown in the preview header (under it it says \"مجموعة عامة\" or \"مجموعة خاصة\"). "
-          "Put only the name in text, exactly as written, including a trailing '...' if cut off. Not the typed search text.")
-T_WHO = ("Read the name of the profile or page that is POSTING: the name shown next to the avatar in the preview, NOT the group. Put only that name in text.")
+T_NEXT = ("Look for a bottom button \"التالي\". Put exactly 'enabled' if it is blue/active, 'disabled' if it is grey, 'absent' if there is no such button "
+          "(for example when the post composer \"إنشاء منشور\" with a blue \"نشر\" button is already open).")
+T_PREVIEW = ("Is the final post composer visible: a dialog (usually titled \"إنشاء منشور\") with the posting name, a caption box and a blue \"نشر\" button? "
+             "The group name may NOT be shown there (often only a pill \"مجموعة عامة\" or \"مجموعة خاصة\"); that is fine. Put exactly 'preview' if yes, otherwise 'none'. "
+             "A screen with a \"التالي\" button instead of \"نشر\" is NOT the preview.")
+T_WHO = ("Read the name of the profile or page that is POSTING: the name shown next to the avatar at the top of the composer, NOT a group and NOT the pill \"مجموعة عامة\". Put only that name in text.")
 T_FINAL = ("FINAL CHECK. found=true ONLY if a blue button labelled \"نشر\" (Post) is visible; found=false if the blue button says \"التالي\" or anything else. "
-           "In text put: GROUP NAME || POSTING NAME (the group the post goes to, a trailing '...' if cut off, then two vertical bars, then the name of the profile/page posting).")
+           "In text put only the POSTING NAME: the name of the profile/page that is posting, shown next to the avatar at the top (not a group, not the pill \"مجموعة عامة\").")
 
 
 T_SHARE = ("Find the SHARE button of the main post: the button labelled \"مشاركة\" (or \"Share\") with an arrow icon, in the row of action buttons "
@@ -43,7 +43,7 @@ T_SHARE_REEL = ("This page shows a Facebook REEL (a video in a dark overlay). Ne
 
 T_OVERLAY = ("Is something covering part of the screen: a Windows notification (toast), a pop-up dialog, a cookie/consent banner, a 'not now' prompt? "
              "found=true ONLY if such an overlay is visible AND it has a close/dismiss control (an X, 'Close', 'Dismiss', 'Not now', 'No thanks', 'إغلاق', 'ليس الآن', 'لاحقا'). "
-             "Never choose Facebook's own share dialog (title \"مشاركة مع\", group search, group list, preview, blue \"نشر\"/\"التالي\" buttons) or any control inside the post. "
+             "Never choose Facebook's own share dialogs (titles \"مشاركة\", \"مشاركة مع\", \"مشاركة في مجموعة\", the post composer \"إنشاء منشور\", group search, group list, preview, blue \"نشر\"/\"التالي\" buttons) or any control inside the post. "
              "Special case: Facebook's keyboard-shortcuts question (\"هل تريد استمرار تشغيل اختصارات لوحة المفاتيح؟\") has no close control - answer KIND 'shortcuts' and "
              "x,y,w,h = the \"إيقاف التشغيل\" (turn off) button, never \"استمرار التشغيل\". "
              "x,y,w,h = the close control only (not the whole overlay). In text put exactly: KIND || LABEL || BOX  where KIND is toast, dialog, banner, shortcuts or other; "
@@ -704,13 +704,22 @@ class Driver:
             if not self.names_match(first, g):
                 self.esc(3)
                 raise SkipGroup("failed", "first search result is not the planned group (read: %s)" % first[:40])
+            # The composer that opens after the click does not show the group name, so this is the ONLY destination check:
+            # a second, independent look (fresh screenshot) must read the same first row before it is clicked.
+            self.sleep(self.rng.uniform(0.4, 1.0))
+            first2 = self.read(T_FIRST_RESULT).get("text", "")
+            if not self.names_match(first2, g) or norm_name(first2) != norm_name(first):
+                self.esc(3)
+                raise SkipGroup("failed", "first search result changed between two looks (read: %s)" % first2[:40])
             self.pclick("result1", "first_result")
             if self.calib.has("next"):
                 nxt = self.read(T_NEXT).get("text", "").strip().lower()
-                if nxt != "enabled":                       # grey / missing: never clicked
+                if nxt == "enabled":
+                    self.pclick("next", "next_button")
+                elif nxt != "absent":                      # grey / unreadable: never clicked
                     self.esc(3)
                     raise SkipGroup("failed", "the التالي button is not active (read: %s)" % nxt[:20])
-                self.pclick("next", "next_button")
+                # 'absent': this Facebook UI goes straight from the group row to the composer; the preview check below decides
             self.read_until(T_PREVIEW, lambda r: (r.get("text") or "").strip().lower().startswith("preview"),
                             "the preview screen with نشر did not open",
                             "شاشة المعاينة (اللي فيها زر \"نشر\") مش ظاهرة. اقفل أي حاجة فوق الشاشة وخلي شاشة المعاينة ظاهرة. ماتضغطش \"نشر\".",
@@ -719,12 +728,8 @@ class Driver:
             self.b.type_text(caption, self.params)
             self.snap("caption_typed")
             self.no_recover = True            # from here on nothing pauses: a problem at/after the Post decision stops or skips
-            # ---- guard 1: destination shown on the preview must be the planned group
-            shown = self.read(T_DEST)
-            if not self.names_match(shown.get("text"), g):
-                self.esc(3)
-                raise SkipGroup("failed", "guard mismatch: preview shows a different group")
-            # ---- guard 2: the preview must say the share is made AS the Page
+            # ---- destination: verified at the picker (first row read twice, then clicked); the composer shows no group name
+            # ---- guard 2: the composer must say the share is made AS the Page
             if self.page_names.get(page):
                 who = self.read(T_WHO)
                 if norm_name(who.get("text")) != norm_name(self.page_names[page]):
@@ -735,17 +740,12 @@ class Driver:
                         raise StopRun(f"could not act as the Page (identity mismatch {self.s.identity_max_fails} times)")
                     raise SkipGroup("failed", "identity mismatch: not acting as the Page")
                 self.identity_fails = 0
-            # ---- guard 3: ONE screenshot gives destination + identity + 'نشر is visible'; the click follows from that same state
+            # ---- guard 3: ONE screenshot gives identity + 'نشر is visible'; the click follows from that same state
             res, _scale, _off, shot_rect, _size = self.see(T_FINAL)
-            parts = (res.get("text") or "").split("||")
-            dest3 = parts[0] if parts else ""
-            who3 = parts[1] if len(parts) > 1 else ""
+            who3 = (res.get("text") or "").split("||")[-1]       # tolerate a model that still answers "GROUP || NAME"
             if not (res.get("found") and res.get("confidence", 0) >= self.s.vision_min_confidence):
                 self.esc(3)
                 raise SkipGroup("failed", "the نشر button is not clearly visible")
-            if not self.names_match(dest3, g):
-                self.esc(3)
-                raise SkipGroup("failed", "guard mismatch at the Post button")
             if self.page_names.get(page) and norm_name(who3) != norm_name(self.page_names[page]):
                 self.esc(3)
                 raise SkipGroup("failed", "identity mismatch at the Post button")
