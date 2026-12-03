@@ -2598,6 +2598,35 @@ class T47_reels_mode(unittest.TestCase):
         self.assertEqual(e["d"].s.reel_max_shift, 0.5)
         self.assertLessEqual(e["d"].s.reel_max_shift * cb[3], cb[3] / 2.0 + 1e-9)
 
+    def test_reel_rail_may_sit_sideways_owner_view_but_not_vertically(self):
+        e, n = self.env()
+        bx, by, bw, bh = e["w"].share_box
+        e["w"].share_box = (bx + 250, by, bw, bh)                          # owner view: the comments sidebar moves the whole reel sideways
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        e2, _ = self.env()
+        bx, by, bw, bh = e2["w"].share_box
+        e2["w"].share_box = (bx, by + 40, bw, bh)                           # a neighbouring icon's height: still refused
+        self.assertEqual(e2["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertEqual(e2["be"].moves, 0)
+
+    def test_post_button_is_not_given_the_sideways_room(self):
+        e, n = self.env(reel=False)
+        bx, by, bw, bh = e["w"].share_box
+        e["w"].share_box = (bx + 250, by, bw, bh)
+        self.assertNotEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["be"].moves, 0)
+
+    def test_refusal_is_logged_with_numbers(self):
+        e, n = self.env()
+        bx, by, bw, bh = e["w"].share_box
+        e["w"].share_box = (bx, by + 40, bw, bh)
+        e["d"].share_one("p1", "p1-d", "g0")
+        import json, glob
+        evs = []
+        for f in glob.glob(os.path.join(e["mon"].dir, "log-*.jsonl")):
+            evs += [json.loads(l) for l in open(f, encoding="utf-8")]
+        self.assertTrue(any(x.get("event") == "share_refused" and x.get("why") and x.get("calibrated") and x.get("window") for x in evs))
+
     def test_reel_detection(self):
         e, n = self.env(reel=False)
         d = e["d"]

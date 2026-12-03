@@ -2,16 +2,16 @@
  "alg": "ed25519",
  "files": {
   ".gitignore": "a42dbf3eca6e9c852dfdb5741749180dbf4f42f0f1871b718b0671c471281913",
-  "README.md": "984e8e86d39c5de23d10b5224e34b4ffda38f8a76239352645ec4bbab66d6331",
-  "VERSION": "92946641ce45f0abdac522e48f71b115adf8da98953fb1552ffa0d0a8852d56e",
+  "README.md": "1b776f64548539c066e7b6722b9d69b6e7b1fb4eda864598cf4735bec957f6d3",
+  "VERSION": "87feb0b3dbd6ca47abd227f4c40ae2e63ff04635f45f96bf6d152e412e895b84",
   "config.example.json": "3d1b4f1dff1967b15e0d547b5f5b6f5bbd091ca9e2bc152dd34075f55a414ed2",
   "fbshare/__init__.py": "6521c5d46cfae087c963bd778655d599ea0ed98d8f1d2bc893e096e6f50ca65e",
   "fbshare/calibration.py": "ee87ac400125850c2aec822bbc14db0cd32a1996928775b2b8ec9af4c19b94f2",
   "fbshare/captions.py": "2a34e8c0301795f0da1deb70d1478d5487012c48a147999c09f0a5f0f6d30588",
-  "fbshare/config.py": "ed1a08e975db9673b78d2197fceba914885a61330849d0ac88ce2dbd23393782",
+  "fbshare/config.py": "1570ac02a4fd807c02e94d9f6da1b6488540709d188d3feba26ffcc00ab9d57b",
   "fbshare/db.py": "1ef001b2c283d016ef05a415518c81666f09daad84077ce69ea8d7ee60572630",
   "fbshare/dpi.py": "46601725c1d1b43912603b2b5621a146fefee3ac7560aa980325c82c19e9624f",
-  "fbshare/driver.py": "ed581fea8eeb710a8b8e40e9e23ef40b4d614b7787b951b82f873333cb7d385d",
+  "fbshare/driver.py": "1a4b93c293f077ce6ec0fdbd2ff9f96a7d240c91433ae98750e8f21a01a83c28",
   "fbshare/human.py": "74cf0d68b2c69f43aea76817c5ff8de6ecc07b8455460917331fc70fb9c612db",
   "fbshare/interact.py": "26ca6abe2843381ba69e77b1254e9d6b46baed09956590df3bf1b5e4f04e5741",
   "fbshare/main.py": "728e46e52dd745af032d7194a600ae457023cc84404852c933eadd1411197ca6",
@@ -26,8 +26,8 @@
   "fbshare/variation.py": "fb1b98373d8592430c4bc1d9df1bd2cf9f7d63e2fb8d4841773ce22abad2f7c3",
   "fbshare/vision.py": "14d8a73c40d5bceecd3d891ed6b7a0af30e01de85d0ec534eb6120812517eb0b",
   "tests/sim.py": "6e404f147e0307826e6e99386a947c8031f1ee38570104b7b2cc29efc04fdbb0",
-  "tests/test_all.py": "cef04a496881c42ec184c63eecba6c1e92347ddfe76e062e3ca40441e04b8fd8"
+  "tests/test_all.py": "579c47347d38af089dc9cc217ce874d30067b28d519ecc07d9d5000c509a224d"
  },
- "sig": "9b6e251e4755608bc88abfe665e8495ba4edeecc2049ec5a0c7d44ced8c21acc5affa5bfe7292541976efa3cbea53f7fa5aa8bc7d6fa5d10765acf94d7a3ba07",
- "version": "3.3.10"
+ "sig": "6d97be5c236e732d0185258353c0bfee6575ea2de0b0cf88b2a8ee21fa98847df63aa551735b663a2c4f9a2955b3d10a637c20096e175b56d830ebc69931350d",
+ "version": "3.3.11"
 }

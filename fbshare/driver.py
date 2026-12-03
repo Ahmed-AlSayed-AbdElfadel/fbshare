@@ -576,13 +576,15 @@ class Driver:
         rx0, ry0 = cx - wpx / 2.0 - rect[0], cy - hpx / 2.0 - rect[1]
         rx1, ry1 = rx0 + wpx, ry0 + hpx
         x0, y0, x1, y1 = self.calib.share_region(k)
+        if reel:     # the rail is a VERTICAL column: neighbours (like/comment/more) are above/below, so sideways room is safe; the owner view's sidebar moves it
+            x0, x1 = 0.03 * rect[2], 0.97 * rect[2]
         if not (x0 <= rx0 and y0 <= ry0 and rx1 <= x1 and ry1 <= y1):
             return None, "outside the safe area", False
         cb = self.calib.box("share")                     # the ACTUAL calibrated size drives the limits (no floor): a neighbour is ~1 width away
         ccx, ccy = cb[0] + cb[2] / 2.0, cb[1] + cb[3] / 2.0
         lim_x, lim_y = self.s.share_max_shift_x * cb[2], self.s.share_max_shift_y * cb[3]
         if reel:                                         # icon rail: the like/comment/more icons are only ~1.5 icon sizes away, so the limit is much tighter
-            lim_x, lim_y = self.s.reel_max_shift * cb[2], self.s.reel_max_shift * cb[3]
+            lim_x, lim_y = max(self.s.reel_max_shift * cb[2], self.s.reel_max_shift_x_frac * rect[2]), self.s.reel_max_shift * cb[3]
         sx, sy = abs((rx0 + rx1) / 2.0 - ccx), abs((ry0 + ry1) / 2.0 - ccy)
         if sx > lim_x or sy > lim_y:
             return None, "too far from the usual place", False
@@ -627,6 +629,11 @@ class Driver:
                 self.sleep(self.rng.uniform(0.6, 1.6))
                 self.snap("share_button")
                 return
+            try:
+                self.mon.log(event="share_refused", why=why, found=[res.get("x"), res.get("y"), res.get("w"), res.get("h")], conf=res.get("confidence"),
+                             text=(res.get("text") or "")[:30], calibrated=[round(v) for v in self.calib.box("share")], window=list(rect), group=self.cur_group)
+            except Exception:
+                pass
             if not waited and why != "window moved" and self.overlay_wait("share_button"):
                 waited = True
                 continue
