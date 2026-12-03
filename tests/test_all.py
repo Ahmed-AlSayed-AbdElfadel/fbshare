@@ -2602,9 +2602,18 @@ class T48_post_link_wrong_page(unittest.TestCase):
         return e
 
     def test_wrong_page_skips_with_clear_note_and_never_hunts_share(self):
+        from fbshare import driver as D
         e = self.env()
         e["w"].post_open = False                          # the link lands on the page profile, not the post
+        orig, seen = e["vis"].ask, {"n": 0}
+        def ask(j, t):
+            if t == D.T_POST:
+                seen["n"] += 1
+            return orig(j, t)
+        e["vis"].ask = ask
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(seen["n"], 3)                    # bounded: three looks, no more
+        self.assertEqual(e["be"].navigations, 3)          # the first navigate plus two re-navigates
         self.assertEqual(e["w"].steps.count("share"), 0)  # no Share click was ever attempted
         self.assertEqual(e["be"].moves, 0)
         self.assertTrue(any("set-post" in l for l in e["lines"]))   # Ahmed gets the fix-it line on the terminal
@@ -2624,6 +2633,7 @@ class T48_post_link_wrong_page(unittest.TestCase):
         e["vis"].ask = ask
         self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
         self.assertEqual(seen["n"], 2)
+        self.assertEqual(e["be"].navigations, 2)          # one re-navigate brought the post back
 
     def test_deleted_text_still_dead_marks_and_short_circuits(self):
         e = self.env()

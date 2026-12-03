@@ -659,8 +659,11 @@ class Driver:
                 self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
                 self.b.navigate(self.post_urls.get(page, ""))
                 self.sleep(self.rng.uniform(2.5, 5.0))
+            # The post itself must be ON SCREEN before anything else. Facebook can serve a different page: a stale link,
+            # or its own redirect after an identity switch (a late hop can even cancel our navigation). Settle, re-navigate
+            # and re-check a bounded number of times before declaring the link broken.
             visible = False
-            for look in range(2):                     # a fresh page can still be loading: one patient re-look before giving up
+            for attempt in range(3):
                 res = self.read(T_POST)
                 txt = (res.get("text") or "").lower()
                 if "deleted" in txt or "unavailable" in txt:
@@ -669,8 +672,12 @@ class Driver:
                 if res.get("found", True):           # a model that never answers the key keeps the old behaviour
                     visible = True
                     break
-                if look == 0:
-                    self.sleep(self.rng.uniform(4.0, 8.0))
+                if attempt < 2:
+                    self.sleep(self.rng.uniform(5.0, 10.0))   # let Facebook finish its own hops, then navigate again
+                    self.rect()
+                    self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
+                    self.b.navigate(self.post_urls.get(page, ""))
+                    self.sleep(self.rng.uniform(2.5, 5.0))
             if not visible:                           # the configured link opened a different page (stale/dead link, FB redirect): say so, never hunt for Share
                 self.out("اللينك المتسجل مش بيفتح البوست نفسه (فيسبوك فتح صفحة تانية). حدّث اللينك بالأمر: py -m fbshare.main set-post")
                 raise SkipGroup("skipped", "اللينك مش بيفتح البوست نفسه - حدثه بـ set-post")

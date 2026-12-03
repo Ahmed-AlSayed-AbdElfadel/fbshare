@@ -93,6 +93,8 @@ def run_window(log_dir, poll_ms=1000):
     root.attributes("-topmost", True)
     root.configure(bg="#111")
 
+    banner = tk.Label(root, text="⏸ وقفة! البرنامج مستنيك - بص على التيرمنال", fg="white",
+                      bg="#c00", font=("Segoe UI", 14, "bold"), wraplength=460, justify="center", pady=6)
     status = tk.Label(root, text="بيدور على شغل... شغّل البرنامج من التيرمنال التاني", fg="#7ff",
                       bg="#111", font=("Segoe UI", 12, "bold"), wraplength=460, justify="center")
     status.pack(fill="x", padx=8, pady=(8, 2))
@@ -109,6 +111,10 @@ def run_window(log_dir, poll_ms=1000):
     def tick():
         events, _ = tail_events(log_dir, state)
         for ev in events:
+            if ev.get("event") == "pause":
+                banner.pack(fill="x", before=status)   # a pause must be impossible to miss
+            elif status_ar(ev):
+                banner.pack_forget()                   # anything newer: the pause was answered
             status.config(text=status_ar(ev) or status.cget("text"))
             if ev.get("event") == "vision":
                 prompt.config(text="السؤال لجيميني: " + str(ev.get("task") or "")[:600])
