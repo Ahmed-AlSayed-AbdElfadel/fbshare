@@ -331,8 +331,8 @@ class Driver:
     last_rect = None
 
     def locate(self, task):
-        """Find an element; retry once with a fresh screenshot (low confidence / window moved). Never clicks blind."""
-        for attempt in (1, 2):
+        """Find an element; retry with a fresh screenshot each time (low confidence / window moved). Never clicks blind."""
+        for attempt in range(self.s.vision_find_attempts):
             res, scale, off, rect, size = self.see(task)
             if res.get("page_state") == "rules_popup":
                 raise SkipGroup("skipped_rules", "rules/questions popup")
@@ -643,8 +643,8 @@ class Driver:
                     self.ensure_identity(page)
                 except SkipGroup:
                     self.identity_fails += 1                # could not even open/read/switch the menu: never limp on
-                    if self.identity_fails >= 2:
-                        raise StopRun("could not switch to the Page identity (twice)")
+                    if self.identity_fails >= self.s.identity_max_fails:
+                        raise StopRun(f"could not switch to the Page identity ({self.s.identity_max_fails} times)")
                     raise
                 self.rect()                              # the profile menu's Esc can leave focus on the page
                 self.b.navigate(self.post_urls.get(page, ""))
@@ -703,8 +703,8 @@ class Driver:
                     self.esc(3)
                     self.identity_page = None
                     self.identity_fails += 1
-                    if self.identity_fails >= 2:
-                        raise StopRun("could not act as the Page (identity mismatch twice)")
+                    if self.identity_fails >= self.s.identity_max_fails:
+                        raise StopRun(f"could not act as the Page (identity mismatch {self.s.identity_max_fails} times)")
                     raise SkipGroup("failed", "identity mismatch: not acting as the Page")
                 self.identity_fails = 0
             # ---- guard 3: ONE screenshot gives destination + identity + 'نشر is visible'; the click follows from that same state

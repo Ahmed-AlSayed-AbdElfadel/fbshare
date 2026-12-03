@@ -2,7 +2,7 @@ import json, os, random, statistics, sys, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sim import *
-from fbshare.driver import StopRun
+from fbshare.driver import StopRun, SkipGroup
 from fbshare.planner import plan_day, interleave_sessions, ramp_for_day
 from fbshare.variation import pick_profile, build_params, BOUNDS, PROFILES, next_run
 from fbshare.schedule import make_windows, skewed_break, lognormal_gap
@@ -583,12 +583,13 @@ class T27_page_identity(unittest.TestCase):
         self.assertEqual(e["w"].identity, "My Bag Page")
 
     def test_cannot_switch_never_posts(self):
-        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal")
+        e = make_env(NAMES[:5], page_names=self.PN, identity="Ahmed Personal")
         e["w"].can_switch = False
-        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
-        e["d"].last_share_end = 0
-        with self.assertRaises(StopRun):
-            e["d"].share_one("p1", "p1-d", "g1")
+        for i in range(3):                                               # fails three times, keeps trying
+            self.assertEqual(e["d"].share_one("p1", "p1-d", f"g{i}"), "failed")
+            e["d"].last_share_end = 0
+        with self.assertRaises(StopRun):                                 # stops only on the fourth consecutive failure
+            e["d"].share_one("p1", "p1-d", "g3")
         self.assertEqual(e["w"].post_clicks, 0)          # never posted as the personal profile
 
     def test_personal_mode_unchanged(self):
@@ -629,13 +630,14 @@ class T28_jitter_speed_break(unittest.TestCase):
         left = d.run_window(sess, end)
         self.assertLessEqual(clock.now(), end + 400)                      # never sleeps a break past the end (only the last share's tail)
         self.assertTrue(len(left) >= 1)
-    def test_switch_row_not_found_stops_after_two(self):
-        e = make_env(NAMES[:3], page_names={"p1": "My Bag Page"}, identity="Ahmed Personal")
+    def test_switch_row_not_found_stops_after_four(self):
+        e = make_env(NAMES[:5], page_names={"p1": "My Bag Page"}, identity="Ahmed Personal")
         e["w"].no_switch_row = True
-        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
-        e["d"].last_share_end = 0
+        for i in range(3):
+            self.assertEqual(e["d"].share_one("p1", "p1-d", f"g{i}"), "failed")
+            e["d"].last_share_end = 0
         with self.assertRaises(StopRun):
-            e["d"].share_one("p1", "p1-d", "g1")
+            e["d"].share_one("p1", "p1-d", "g3")
         self.assertEqual(e["w"].post_clicks, 0)
 
 
@@ -1826,6 +1828,19 @@ class T45_cold_start_bootstrap(unittest.TestCase):
         with self.assertRaises(StopRun):
             e["d"].share_one("p1", "p1-d", "g0")
         self.assertNotIn("اللي قدام دلوقتي", "\n".join(lines))
+
+
+    def test_vision_not_found_retries_before_failing(self):
+        e = make_env(NAMES[:3])
+        before = e["vis"].calls
+        with self.assertRaises(SkipGroup):
+            e["d"].locate("an element that is never on screen")
+        self.assertEqual(e["vis"].calls - before, e["s"].vision_find_attempts)   # 4 fresh-screenshot tries, then it fails
+        e["s"].vision_find_attempts = 2
+        before = e["vis"].calls
+        with self.assertRaises(SkipGroup):
+            e["d"].locate("an element that is never on screen")
+        self.assertEqual(e["vis"].calls - before, 2)
 
 
 class T44_signed_updates(unittest.TestCase):

@@ -39,6 +39,8 @@ class Settings:
     interactive_recovery: bool = True     # pause + tell Ahmed what to do, instead of stopping the run, for recoverable problems
     recovery_timeout_min: int = 30        # nobody answered the pause for this long: the run stops cleanly
     max_recoveries_per_step: int = 3
+    vision_find_attempts: int = 4        # a vision "not found" gets this many fresh-screenshot tries before it fails
+    identity_max_fails: int = 4          # consecutive identity failures before the run stops (was 2)
     models: List[dict] = field(default_factory=lambda: [
         {"id": "gemini-3.5-flash-lite", "rpd": 500, "rpm": 15},
         {"id": "gemini-3.1-flash-lite", "rpd": 500, "rpm": 15},
