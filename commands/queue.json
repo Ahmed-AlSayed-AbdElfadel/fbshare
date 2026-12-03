@@ -54,5 +54,9 @@
  {
   "cmd": "{\"args\":{\"live\":false},\"exp\":1796317987,\"id\":14,\"kind\":\"start\",\"timeout\":120}",
   "sig": "3815428f7ea5155a827bb40ea5f63c502a6ef9bf823417a14643f2d69279dc78823a79fccb377148c4bf229c3bc6f30b78055d17d24f7522ab8ef0b286e8e705"
+ },
+ {
+  "cmd": "{\"args\":{\"lines\":60},\"exp\":1796318890,\"id\":15,\"kind\":\"tail\",\"timeout\":40}",
+  "sig": "a28c3102dcb3327027c25203ab54ca3e51b273c826d29331047ffd8bbc8e54b4b41e864596703253703599fadc646e1845e180d1741fd54c96c83ad986959304"
  }
 ]
