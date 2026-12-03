@@ -243,27 +243,69 @@ class Bridge:
         except urllib.error.HTTPError as e:
             return e.code, b"", None
 
+    def _queue_health(self, ok, why=""):
+        """Print the HTTP state when it changes; one line in the group when the queue was unreadable for more than 2 minutes (and when it recovers)."""
+        key = "ok" if ok else why
+        if key != getattr(self, "_last_q_state", None):
+            self._last_q_state = key
+            print(time.strftime("%H:%M:%S"), "bridge queue:", key)
+        if ok:
+            if getattr(self, "q_alerted", False):
+                self.q_alerted = False
+                self.say("fbshare-bridge: قدرت أقرا طابور الأوامر من GitHub تاني.")
+            self.q_fail_since = None
+            return
+        if getattr(self, "q_fail_since", None) is None:
+            self.q_fail_since = self.now()
+        if self.now() - self.q_fail_since > 120 and not getattr(self, "q_alerted", False):
+            self.q_alerted = True
+            self.say("fbshare-bridge: مش قادر أقرا طابور الأوامر من GitHub بقاله أكتر من دقيقتين (%s). لسه شغال وبسمع تليجرام." % why)
+
     def fetch_repo_queue(self):
         cu = self.cfg.get("update") or {}
         repo = cu.get("repo")
-        if not repo or self.now() < self.backoff_until:
+        if not repo:
             return []
-        url = "https://api.github.com/repos/%s/contents/commands/queue.json?ref=%s" % (repo, cu.get("branch", "main"))
-        hdr = {"Accept": "application/vnd.github.raw", "User-Agent": "fbshare-bridge"}
-        if self.etag:
-            hdr["If-None-Match"] = self.etag
-        try:
-            status, body, etag = self.http_get(url, hdr)
-        except Exception:
-            return []
-        if status == 304 or status == 404:
-            return []
-        if status in (403, 429):
-            self.backoff_until = self.now() + 300
-            return []
-        if status != 200:
-            return []
-        self.etag = etag or self.etag
+        branch = cu.get("branch", "main")
+        body, whys = None, []
+        if self.now() >= self.backoff_until:
+            hdr = {"Accept": "application/vnd.github.raw", "User-Agent": "fbshare-bridge"}
+            if self.etag:
+                hdr["If-None-Match"] = self.etag
+            try:
+                status, data, etag = self.http_get("https://api.github.com/repos/%s/contents/commands/queue.json?ref=%s" % (repo, branch), hdr)
+            except Exception as e:
+                status, data, etag = 0, b"", None
+                whys.append("api %s" % type(e).__name__)
+            if status in (304, 404):
+                self._queue_health(True)
+                return []
+            if status == 200:
+                self.etag = etag or self.etag
+                body = data
+            elif status:
+                whys.append("api HTTP %s" % status)
+                if status in (403, 429):
+                    self.backoff_until = self.now() + 300
+        else:
+            whys.append("api backoff")
+        if body is None:                                   # fallback like the updater: the raw CDN URL (a few minutes behind, but no rate limit)
+            try:
+                status, data, _e = self.http_get("https://raw.githubusercontent.com/%s/%s/commands/queue.json?cb=%d" % (repo, branch, int(self.now())),
+                                                 {"User-Agent": "fbshare-bridge", "Cache-Control": "no-cache"})
+            except Exception as e:
+                status, data = 0, b""
+                whys.append("raw %s" % type(e).__name__)
+            if status == 404:
+                self._queue_health(True)
+                return []
+            if status != 200:
+                if status:
+                    whys.append("raw HTTP %s" % status)
+                self._queue_health(False, ", ".join(whys) or "unknown")
+                return []
+            body = data
+        self._queue_health(True)
         try:
             doc = json.loads(body.decode("utf-8"))
             if isinstance(doc, dict):

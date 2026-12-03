@@ -4158,5 +4158,47 @@ class T_341(unittest.TestCase):
         self.assertIn("FBSHARE_BRIDGE_SPAWN", inspect.getsource(human))
 
 
+
+class T_342(unittest.TestCase):
+    def mk(self, http, clock):
+        import tempfile
+        from fbshare import bridge as B
+        root = tempfile.mkdtemp(); texts = []
+        b = B.Bridge(root, {"update": {"repo": "o/r"}}, None, send_text=texts.append, http_get=http, now=lambda: clock[0], sleep=lambda s: None, pids=lambda: [])
+        return b, texts
+
+    def test_api_failure_falls_back_to_raw(self):
+        urls = []
+        def http(url, h):
+            urls.append(url)
+            if "api.github.com" in url:
+                return 403, b"", None
+            return 200, b"[]", None
+        b, texts = self.mk(http, [1000.0])
+        self.assertEqual(b.fetch_repo_queue(), [])
+        self.assertTrue(any("raw.githubusercontent.com" in u for u in urls))
+        self.assertEqual(texts, [])                            # raw worked: nothing to alarm about
+
+    def test_raw_entries_are_returned(self):
+        def http(url, h):
+            return (403, b"", None) if "api.github" in url else (200, b'[{"cmd":"x","sig":"y"}]', None)
+        b, texts = self.mk(http, [1000.0])
+        self.assertEqual(len(b.fetch_repo_queue()), 1)
+
+    def test_unreadable_over_two_minutes_alerts_once_then_recovers(self):
+        mode = {"ok": False}
+        def http(url, h):
+            if mode["ok"]:
+                return 200, b"[]", None
+            raise OSError("down")
+        clock = [1000.0]
+        b, texts = self.mk(http, clock)
+        b.fetch_repo_queue(); self.assertEqual(texts, [])
+        clock[0] += 130; b.fetch_repo_queue(); self.assertEqual(len(texts), 1)
+        clock[0] += 60; b.fetch_repo_queue(); self.assertEqual(len(texts), 1)        # once
+        mode["ok"] = True; clock[0] += 400; b.fetch_repo_queue()
+        self.assertEqual(len(texts), 2)                                              # recovery line
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
