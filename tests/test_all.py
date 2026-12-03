@@ -2797,5 +2797,78 @@ class T50_rolling_memory_and_smart_recover(unittest.TestCase):
 
 
 
+class T51_identity_on_clean_page(unittest.TestCase):
+    PN = {"p1": "My Bag Page"}
+
+    def env(self, **kw):
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal", **kw)
+        e["lines"] = []
+        e["d"].out = e["lines"].append
+        return e
+
+    def test_switch_happens_on_facebook_home_then_post_opens(self):
+        e = self.env()
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        urls = e["be"].urls
+        self.assertEqual(urls[0], "https://www.facebook.com/")
+        self.assertEqual(urls[1], "https://example/post")
+        self.assertEqual(e["w"].identity, "My Bag Page")
+
+    def test_already_the_page_skips_the_menu_dance_and_the_home_visit(self):
+        e = make_env(NAMES[:3], page_names=self.PN, identity="My Bag Page")
+        e["d"].identity_page = "p1"
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["be"].urls, ["https://example/post"])
+
+    def test_menu_already_showing_the_page_just_closes_it(self):
+        e = make_env(NAMES[:3], page_names=self.PN, identity="My Bag Page")
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(e["d"].identity_page, "p1")
+        self.assertNotIn("switchrow", [x for x in (e["w"].steps or [])])
+
+    def test_menu_that_never_opens_pauses_with_the_shot_and_never_clicks_a_row(self):
+        asked = []
+        e = make_env(NAMES[:3], page_names=self.PN, identity="Ahmed Personal", ask=lambda p, t: (asked.append(p), "s")[1])
+        e["lines"] = []
+        e["d"].out = e["lines"].append
+        e["w"].menu_never_opens = True
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "skipped")
+        self.assertEqual(len(asked), 1)
+        self.assertTrue(any("قايمة الحساب" in l for l in e["lines"]))
+        self.assertNotEqual(e["w"].identity, "My Bag Page")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+    def test_menu_opens_on_the_second_try(self):
+        e = self.env()
+        orig = e["vis"].ask
+        seen = {"n": 0}
+        from fbshare import driver as D
+        def ask(j, t):
+            if t == D.T_ACCOUNT_MENU:
+                seen["n"] += 1
+                if seen["n"] == 1:
+                    return {"page_state": "normal", "found": False, "confidence": 0.0, "text": "none"}
+            return orig(j, t)
+        e["vis"].ask = ask
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "posted")
+        self.assertEqual(seen["n"], 2)
+
+    def test_row_pick_is_program_side_and_never_guesses(self):
+        from fbshare.driver import Driver
+        pick = Driver.pick_page_row
+        self.assertEqual(pick(["Ahmed", "شنطتي - My Bag", "Other"], "My Bag"), "شنطتي - My Bag")
+        self.assertEqual(pick(["Ahmed", "My Bag"], "My Bag"), "My Bag")
+        self.assertIsNone(pick(["Ahmed", "My Bag Egypt", "My Bag Cairo"], "My Bag"))      # two candidates: refuse
+        self.assertIsNone(pick(["Ahmed", "Other"], "My Bag"))
+        self.assertIsNone(pick(["My Bag", "My Bag"], "My Bag"))                           # duplicate exact rows: refuse
+
+    def test_page_not_in_menu_fails_without_clicking(self):
+        e = self.env()
+        e["w"].menu_rows = ["Ahmed Personal", "Some Other Page"]
+        self.assertEqual(e["d"].share_one("p1", "p1-d", "g0"), "failed")
+        self.assertNotEqual(e["w"].identity, "My Bag Page")
+        self.assertEqual(e["w"].post_clicks, 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

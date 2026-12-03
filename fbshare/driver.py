@@ -61,6 +61,16 @@ T_RECOVER = ("The program expected a different screen and cannot find it. Descri
              "Use 'none' when the screen is just loading, when a Facebook share dialog / group picker / composer is on screen, when it is a login or "
              "checkpoint page, or when you are unsure. found=true only if ACTION is esc.")
 
+HOME_URL = "https://www.facebook.com/"
+
+T_ACCOUNT_MENU = ("Is Facebook's ACCOUNT MENU open: a dropdown panel opened from the round avatar in the header, listing profiles or pages by name? "
+                  "found=true ONLY if such a panel with named profile/page rows is visible (not a notifications panel, not a Messenger panel, not a share dialog). "
+                  "In text put exactly: CURRENT || ROW1 | ROW2 | ROW3 ... where CURRENT is the name of the profile/page that is active (shown at the top of the panel) "
+                  "and the ROWS are ALL the profile/page names listed in the panel (include the active one), each exactly as written. If it is not open: found=false, text 'none'.")
+T_AVATAR = ("the account menu button in the top corner of the Facebook header: the round avatar, which can be a personal profile photo OR a page logo "
+            "(a circle with letters or a brand mark, e.g. 'MB'), and it may carry a small red notification badge with a number - pick it anyway "
+            "(on the left side in an Arabic right-to-left layout, on the right side in an English layout)")
+
 CLOSE_LABELS = {"x", "×", "✕", "✖", "close", "dismiss", "not now", "no thanks", "maybe later", "إغلاق", "اغلاق", "ليس الآن", "ليس الان", "لاحقا", "لا شكرا"}
 SHORTCUT_OFF_LABELS = {"إيقاف التشغيل", "ايقاف التشغيل", "turn off"}
 DISMISS_KINDS_IN_DIALOG = ("toast", "banner", "shortcuts")   # inside the share dialog flow only these: a "dialog" there could be Facebook's own share dialog
@@ -640,20 +650,62 @@ class Driver:
         return norm_name(shown) == g["name_norm"]
 
     # ------------------------------------------------------------------ identity (act as the Page)
+    def open_account_menu(self):
+        """Open the account menu and PROVE it is open: a names-list read must see a dropdown with named rows. Two tries (Esc, click again),
+        then the usual Arabic pause with the saved shot. Returns (current_name, [rows])."""
+        tries = 0
+        while True:
+            for _ in range(2):
+                self.click(T_AVATAR)
+                self.sleep(self.rng.uniform(1.5, 2.5))
+                res = self.read(T_ACCOUNT_MENU)
+                parts = [x.strip() for x in (res.get("text") or "").split("||")]
+                rows = [r.strip() for r in parts[1].split("|") if r.strip()] if len(parts) > 1 else []
+                if res.get("found") and res.get("confidence", 0) >= self.s.vision_min_confidence and rows:
+                    self.note("the account menu is open")
+                    return parts[0], rows
+                self.mon.log(event="identity_menu_not_open", conf=res.get("confidence"), group=self.cur_group)
+                self.esc(1)
+                self.sleep(self.rng.uniform(0.8, 1.6))
+            tries += 1
+            if tries > self.s.max_recoveries_per_step:
+                raise SkipGroup("failed", "the account menu did not open")
+            self.recover("identity_menu",
+                         "مش قادر أفتح قايمة الحساب (الدايرة اللي فوق في هيدر فيسبوك) والبرنامج ماضغطش على أي صف. تأكد إن فيسبوك مفتوح على الصفحة الرئيسية "
+                         "وإن الدايرة بتاعة الحساب ظاهرة فوق (مفيش حاجة مغطياها)، ولو عايز افتح القايمة بإيدك. بعدين اضغط Enter.",
+                         SkipGroup("failed", "the account menu did not open"), "identity")
+
+    @staticmethod
+    def pick_page_row(rows, want):
+        """Program-side pick: the row whose normalized name equals the Page name, else the ONE row that contains it (or is contained by it,
+        >= 4 chars). Zero or several candidates = None. Never guesses between two."""
+        w = norm_name(want)
+        exact = [r for r in rows if norm_name(r) == w]
+        if len(exact) == 1:
+            return exact[0]
+        if exact:
+            return None
+        part = [r for r in rows if len(norm_name(r)) >= 4 and (w in norm_name(r) or norm_name(r) in w)]
+        return part[0] if len(part) == 1 else None
+
     def ensure_identity(self, page):
-        """Make the browser act as the Page (not the personal profile). Never trusts its own click: the share dialog
-        re-reads the posting identity before every Post (guard 3). Skipped when no page name is configured."""
+        """Make the browser act as the Page (not the personal profile). Never trusts its own click: the composer re-reads the posting
+        identity before every Post (guards 2 and 3). Skipped when no page name is configured or the active identity is already the Page."""
         want = self.page_names.get(page)
         if not want or self.identity_page == page:
             return
-        self.click("the account menu button in the top corner of the Facebook header: the round avatar, which can be a personal profile photo OR a page logo (a circle with letters or a brand mark, e.g. 'MB'), and it may carry a small red notification badge with a number - pick it anyway (on the left side in an Arabic right-to-left layout, on the right side in an English layout)")
-        self.sleep(self.rng.uniform(1.0, 2.0))
-        cur = self.read("Read the name of the profile or page that is currently active, shown at the top of the open account menu. Put only the name in text.")
-        if norm_name(cur.get("text")) != norm_name(want):
-            self.click(f"the row for the profile or page named exactly: {want} (in the account menu's list of profiles; use 'See all profiles' first if it is not visible)")
-            self.sleep(self.rng.uniform(4.0, 8.0))          # Facebook reloads as the other identity
-        else:
-            self.esc(1)
+        cur, rows = self.open_account_menu()
+        if norm_name(cur) == norm_name(want):
+            self.esc(1)                                     # already acting as the Page
+            self.identity_page = page
+            return
+        row = self.pick_page_row(rows, want)
+        if row is None:
+            self.esc(2)
+            raise SkipGroup("failed", "the Page row is not in the account menu (rows read: %s)" % " | ".join(rows)[:120])
+        self.note("picked the Page row in the account menu")
+        self.click(f"the row for the profile or page named exactly: {row} (in the account menu's list of profiles)")
+        self.sleep(self.rng.uniform(4.0, 8.0))          # Facebook reloads as the other identity
         self.identity_page = page
 
     # ------------------------------------------------------------------ one group
@@ -704,11 +756,13 @@ class Driver:
         try:
             self.need_calib()
             self.rect()                                  # keys go only to a foreground Chrome
-            self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
-            self.b.navigate(self.post_urls.get(page, ""))
-            self.note("opened the post link")
-            self.sleep(self.rng.uniform(2.5, 5.0))
             if self.page_names.get(page) and self.identity_page != page:
+                # Switch identity on a CLEAN page (facebook.com home: the standard header, the same avatar spot every time), never on the
+                # reel's dark overlay whose header differs. Facebook's own switch navigation kills whatever is open anyway.
+                self.mon.log(event="navigate", url=HOME_URL, group=gid)
+                self.b.navigate(HOME_URL)
+                self.note("opened facebook.com home to switch identity")
+                self.sleep(self.rng.uniform(3.0, 5.0))
                 try:
                     self.ensure_identity(page)
                 except SkipGroup:
@@ -717,9 +771,12 @@ class Driver:
                         raise StopRun(f"could not switch to the Page identity ({self.s.identity_max_fails} times)")
                     raise
                 self.rect()                              # the profile menu's Esc can leave focus on the page
-                self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
-                self.b.navigate(self.post_urls.get(page, ""))
-                self.sleep(self.rng.uniform(2.5, 5.0))
+                self.sleep(self.rng.uniform(2.0, 4.0))   # let Facebook finish its own redirect before we navigate
+            self.rect()
+            self.mon.log(event="navigate", url=self.post_urls.get(page, ""), group=gid)
+            self.b.navigate(self.post_urls.get(page, ""))
+            self.note("opened the post link")
+            self.sleep(self.rng.uniform(2.5, 5.0))
             # The post itself must be ON SCREEN before anything else. Facebook can serve a different page: a stale link,
             # or its own redirect after an identity switch (a late hop can even cancel our navigation). Settle, re-navigate
             # and re-check a bounded number of times before declaring the link broken.

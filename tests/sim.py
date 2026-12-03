@@ -191,6 +191,7 @@ class SimBackend:
 
     def navigate(self, url):
         self.navigations += 1
+        self.urls = getattr(self, "urls", []) + [url]
         self.w.screen = "post"
         self.w.chosen = None
         self.w.typed = ""
@@ -198,6 +199,7 @@ class SimBackend:
     def key(self, name):
         self.keys.append(name)
         if name == "escape":
+            self.w.menu_open = False
             self.w.screen = "post"
             self.w.chosen = None
 
@@ -254,8 +256,9 @@ class SimBackend:
             return
         tgt = w.last_target                    # legacy vision-located clicks (account menu / identity switch only)
         if tgt == "avatar":
-            pass
+            w.menu_open = True
         elif tgt == "switchrow":
+            w.menu_open = False
             if w.can_switch:
                 w.identity = w.switch_to
         else:
@@ -368,8 +371,13 @@ class SimVision:
             return base
         if "account menu button" in task:
             return found("avatar")
-        if task.startswith("Read the name of the profile or page that is currently active"):
-            base["text"] = w.identity or ""
+        if task == D.T_ACCOUNT_MENU:
+            if not getattr(w, "menu_open", False) or getattr(w, "menu_never_opens", False):
+                base["text"] = "none"
+                return base
+            rows = getattr(w, "menu_rows", None) or ["Ahmed Personal", "My Bag Page", "My Page"]
+            base["found"] = True
+            base["text"] = (w.identity or "") + " || " + " | ".join(rows)
             return base
         if "the row for the profile or page named exactly:" in task:
             w.switch_to = task.split("exactly:", 1)[1].split(" (in the", 1)[0].strip()
