@@ -1,25 +1,5 @@
 [
  {
-  "cmd": "{\"args\":{\"file\":\"bridge_fbshare.out\",\"lines\":80},\"exp\":1796312647,\"id\":6,\"kind\":\"tail\",\"timeout\":40}",
-  "sig": "038cc5ec7ebd0078c96e2acf27b6955c4178a271fd6dcef51eac469093c4b9ad8834f678cc5bef73dbf32baaada958c38127b843bd2a2fd063c83bc791d65208"
- },
- {
-  "cmd": "{\"args\":{},\"exp\":1796312647,\"id\":7,\"kind\":\"update\",\"timeout\":180}",
-  "sig": "15f952435a87c444c77db2cbc2b35e3f03930636e89ef8a0406cab4839ec2e8de73f4fdf1fcdbcfccf52c590d2d90fed2083d72f5613fd072bdf37f9661a1f0b"
- },
- {
-  "cmd": "{\"args\":{\"live\":false},\"exp\":1796312647,\"id\":8,\"kind\":\"start\",\"timeout\":120}",
-  "sig": "0a3bd262c1ed551553204bf4796bd8c9d4f4d471c1163c29ce05793008a12e1700f0886a8a3212fe1fb7878860cf17a56fae833299961071c5e6c6a193f9410c"
- },
- {
-  "cmd": "{\"args\":{},\"exp\":1796312876,\"id\":9,\"kind\":\"status\",\"timeout\":60}",
-  "sig": "64685f3370943b012bca404ddf250f72287ace71c38acaa5f64b196711974d90997f1fe50e6d53e36c18e2fefe64fe360373bd493cf4eb37e51de930ca7a6009"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"py -c \\\"import json,shutil,time,os;p=os.path.join(os.getcwd(),'config.json');shutil.copyfile(p,p+'.bak-'+time.strftime('%Y%m%d-%H%M%S'));d=json.load(open(p,encoding='utf-8'));d['auto_monitor']=False;json.dump(d,open(p,'w',encoding='utf-8'),ensure_ascii=False,indent=1);print('auto_monitor=',d['auto_monitor'])\\\"\"},\"exp\":1796313507,\"id\":10,\"kind\":\"ps\",\"timeout\":60}",
-  "sig": "9051ceca8967a30287bae784c31c20a399dfa70529774bf3a3cfe72cbd755f0eff0ec6807b1eb6a6eff1cd53d5870d2d732f8b0dde6dbf14fc7dd104d728850e"
- },
- {
   "cmd": "{\"args\":{},\"exp\":1796314186,\"id\":11,\"kind\":\"status\",\"timeout\":60}",
   "sig": "2ffe1f92ad762884ba56a21aa8e65404e25b4027cbfaf1f89564b6dab0267426ac0f7edc706ff0ef34715a29bfa83b2391f2a9f0d2ad345f3f0f8aabd656ca09"
  },
@@ -78,5 +58,25 @@
  {
   "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem -Recurse -Directory -Filter 'dryrun_shots' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-ChildItem $_.FullName -Recurse -File | Select-Object -First 80 | ForEach-Object { $_.FullName.Substring($_.FullName.Length-[Math]::Min(100,$_.FullName.Length)), $_.Length, $_.LastWriteTime.ToString('HH:mm:ss') -join ' ' } }\"},\"exp\":1796443294,\"id\":25,\"kind\":\"ps\",\"timeout\":90}",
   "sig": "8fbdbd7e6a2faf39b14660a7902433c534121a7cdb98832f60a8dfa986d91ec14c513ac1c96c77db9cefd896681c2560699b7d5b642abc59106fd248092b8d08"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'share_refused' | Select-Object -First 12 | ForEach-Object { $l=$_.Line; if($l.Length -gt 1200){$l.Substring(0,1200)}else{$l} }; 'count share_refused', (Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'share_refused').Count -join ' '\"},\"exp\":1796446819,\"id\":26,\"kind\":\"ps\",\"timeout\":100}",
+  "sig": "668d4d4875f5aad2e4342f9aef7b1f7e073042601602f5bda7827420d4a17152a0ae7ab14df9fcce7700cf7dd6a6bace51c41e2b44a270e32f04ba90ae965f0d"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'run_stopped' | ForEach-Object { $l=$_.Line; if($l.Length -gt 700){$l.Substring(0,700)}else{$l} }\"},\"exp\":1796446819,\"id\":27,\"kind\":\"ps\",\"timeout\":100}",
+  "sig": "043625d72f189c42c061b524bc37503040255aa14976e1e0e32e2f320ea18a4f8b4a24f23ebd85e90236aa286cc0826170c2e96fee759543542602f1f6772f01"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Get-Content 'logs\\\\log-2026-12-03.jsonl' | ForEach-Object { try { $o=$_ | ConvertFrom-Json; if($o.event){$o.event}elseif($o.ev){$o.ev}elseif($o.kind){$o.kind}elseif($o.type){$o.type}else{'(no event field)'} } catch { '(unparsable)' } } | Group-Object | Sort-Object Count -Descending | ForEach-Object { $_.Count, $_.Name -join ' ' }\"},\"exp\":1796446819,\"id\":28,\"kind\":\"ps\",\"timeout\":100}",
+  "sig": "94ac349090c775c4706ff4dc43515fb9f02f23ad9680f160950c9a546f7d1bbff469e49ce091e1e8023a144f847b7dcbddf7e0780a0a3a15e84c9ac13af5660f"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"$s=[datetime]'2026-12-03'; Get-ChildItem -Recurse -File -Include *.png,*.jpg,*.jpeg,*.gif,*.webp,*.mp4 -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $s -and $_.FullName -notmatch 'site-packages|\\\\\\\\.git\\\\\\\\' } | Group-Object DirectoryName | ForEach-Object { $n=($_.Group | Sort-Object LastWriteTime | Select-Object -Last 1); $_.Count, $_.Name, 'newest', $n.Name, $n.LastWriteTime.ToString('MM-dd HH:mm:ss') -join ' ' }; 'cwd', (Get-Location).Path -join ' '; Get-ChildItem -Directory | ForEach-Object { $_.Name } | Select-Object -First 40\"},\"exp\":1796446819,\"id\":29,\"kind\":\"ps\",\"timeout\":100}",
+  "sig": "5ef90028fc93ad6f3b9655f88ed40e97610cd09144f9e599dc7243ce77da44ebf8769716a67a6566271e1458fbaae8c231b515f3b6f00565e878c59d94b8c90b"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem logs -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 15 | ForEach-Object { $_.FullName.Substring([Math]::Max(0,$_.FullName.Length-70)), $_.Length, $_.LastWriteTime.ToString('MM-dd HH:mm:ss') -join ' ' }; 'telegram error lines:'; Get-ChildItem logs -Recurse -File -Include *.log,*.txt,*.jsonl | Sort-Object LastWriteTime -Descending | Select-Object -First 6 | ForEach-Object { $f=$_.FullName; Select-String -Path $f -Pattern 'telegram|Forbidden|chat not found|sendMessage|HTTP 4|say failed|post failed' | Select-Object -Last 6 | ForEach-Object { $l=($_.Line -replace 'bot\\\\d+:[A-Za-z0-9_-]+','bot<redacted>'); (Split-Path $f -Leaf) + ': ' + $(if($l.Length -gt 300){$l.Substring(0,300)}else{$l}) } }\"},\"exp\":1796446819,\"id\":30,\"kind\":\"ps\",\"timeout\":100}",
+  "sig": "1ce7735e2a190028347ccb0a4a19602d46854e0b669093da33d8efad8124dd3a9112144380fdc5746065be7300bfd649b8e91c984a9044224557b60224ab5e00"
  }
 ]
