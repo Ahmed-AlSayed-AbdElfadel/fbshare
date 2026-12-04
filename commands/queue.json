@@ -1,25 +1,5 @@
 [
  {
-  "cmd": "{\"args\":{},\"exp\":1796310526,\"id\":1,\"kind\":\"status\",\"timeout\":60}",
-  "sig": "a705f341c7eb307ed5ac6cad14a2ff035478d3e1a30b369a22c43a7831399c41f6f3223ad59e3cd996b8ad699cdfe7a2c7bf24439dc2aea2ed262e94e25a2907"
- },
- {
-  "cmd": "{\"args\":{},\"exp\":1796312130,\"id\":2,\"kind\":\"status\",\"timeout\":60}",
-  "sig": "039518a8396e2299e45157818d9a853d54560cb281da5145ff9dd4b116a2ec900d80342bc0bfb396fb6e2263adb10d2dac42245b269f2ef865c9ab7c01026a0f"
- },
- {
-  "cmd": "{\"args\":{},\"exp\":1796312279,\"id\":3,\"kind\":\"start\",\"timeout\":120}",
-  "sig": "cd5b8fb4e12c7024a8a91efb03ee50b9d644abe97d34c81849f4bd2c46227f9f7110f369528434cb4c5e8e7d3ce1d5f49ab1f53b521098d750b80fd8950f7303"
- },
- {
-  "cmd": "{\"args\":{},\"exp\":1796312524,\"id\":4,\"kind\":\"status\",\"timeout\":60}",
-  "sig": "6b1dc27f98600f93f0c3ad04ba37c01bc141dec220f4f8cb57aa8b06fb31a4f8b15546a1eb80ef7bdc2635c00a5fac18e0261d1a000851c51f0df67dd655880f"
- },
- {
-  "cmd": "{\"args\":{\"lines\":120},\"exp\":1796312647,\"id\":5,\"kind\":\"tail\",\"timeout\":40}",
-  "sig": "bbeff436499b9cdc5630fa30675928e820383059484fe522537b68cbf7f66837c4b801218a858479d14c8f7efba20d6df6933463c59da6c9e461f0d3da568b00"
- },
- {
   "cmd": "{\"args\":{\"file\":\"bridge_fbshare.out\",\"lines\":80},\"exp\":1796312647,\"id\":6,\"kind\":\"tail\",\"timeout\":40}",
   "sig": "038cc5ec7ebd0078c96e2acf27b6955c4178a271fd6dcef51eac469093c4b9ad8834f678cc5bef73dbf32baaada958c38127b843bd2a2fd063c83bc791d65208"
  },
@@ -78,5 +58,25 @@
  {
   "cmd": "{\"args\":{\"cmd\":\"Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'share|run_stopped|pause|stop' | Select-Object -Last 25 | ForEach-Object { $l=$_.Line; if($l.Length -gt 330){$l.Substring(0,330)}else{$l} }\"},\"exp\":1796406148,\"id\":20,\"kind\":\"ps\",\"timeout\":60}",
   "sig": "ab948aa6435324f84b6eaa811864cc254964f395428a1b21ea73e9e06a9fe180e7857d67ee0df72caa8e40faa028bd5dd740fafeaef8ba6192e58223a341790e"
+ },
+ {
+  "cmd": "{\"args\":{},\"exp\":1796443293,\"id\":21,\"kind\":\"status\",\"timeout\":60}",
+  "sig": "f036d024842a4f7ab8e2bf7c8d43f30e1d7ba7be46ce78129095321572e53534b5b39f3502659a20c01a4164b665eb72f9f00a334b0bf4703e6ae64d9ee8900c"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'fbshare' } | ForEach-Object { 'pid',$_.ProcessId,$_.CommandLine.Substring(0,[Math]::Min(120,$_.CommandLine.Length)) -join ' ' }; (Get-Date).ToString('HH:mm:ss')\"},\"exp\":1796443294,\"id\":22,\"kind\":\"ps\",\"timeout\":90}",
+  "sig": "75150a38417c9dd9e6b5091e404cb436942b08ae2f12fc45deb563fdc2c216659586c44a06ae4910d79687f45135cfcc1ba05b446b61021af13734d808494202"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"$f='logs\\\\log-2026-12-03.jsonl'; 'lines', (Get-Content $f).Count -join ' '; 'share lines', (Select-String -Path $f -Pattern 'share').Count -join ' '; 'share+dry_run lines', (Select-String -Path $f -Pattern 'share' | Where-Object { $_.Line -match 'dry_run' }).Count -join ' '; 'run_stopped lines', (Select-String -Path $f -Pattern 'run_stopped').Count -join ' '\"},\"exp\":1796443294,\"id\":23,\"kind\":\"ps\",\"timeout\":90}",
+  "sig": "7262803c65f55d33e1fa5f36f0eb7dd424dc19d4ebe6ee013dc8efd37ca61299b2401d13bd75bb0a1de7e89f4531e59b0415f5d524b16cca7418ab0e65e8200c"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'share|run_stopped|pause|stop' | Select-Object -Last 25 | ForEach-Object { $l=$_.Line; if($l.Length -gt 330){$l.Substring(0,330)}else{$l} }\"},\"exp\":1796443294,\"id\":24,\"kind\":\"ps\",\"timeout\":90}",
+  "sig": "e06aff5e1ab38bc45fad2d4746a170efd0637569e883df5a158463f426715f821026dac8ffba1095bbf13d0c6f8080f818a5bd72b93bada2d6503abb94ca340c"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem -Recurse -Directory -Filter 'dryrun_shots' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-ChildItem $_.FullName -Recurse -File | Select-Object -First 80 | ForEach-Object { $_.FullName.Substring($_.FullName.Length-[Math]::Min(100,$_.FullName.Length)), $_.Length, $_.LastWriteTime.ToString('HH:mm:ss') -join ' ' } }\"},\"exp\":1796443294,\"id\":25,\"kind\":\"ps\",\"timeout\":90}",
+  "sig": "8fbdbd7e6a2faf39b14660a7902433c534121a7cdb98832f60a8dfa986d91ec14c513ac1c96c77db9cefd896681c2560699b7d5b642abc59106fd248092b8d08"
  }
 ]
