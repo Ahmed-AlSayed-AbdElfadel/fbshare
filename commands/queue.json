@@ -66,5 +66,17 @@
  {
   "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem logs\\\\log-2026-12-03.jsonl | ForEach-Object { 'size',$_.Length,'modified',$_.LastWriteTime.ToString('HH:mm:ss') -join ' ' }; Get-Content logs\\\\log-2026-12-03.jsonl -Tail 6 | ForEach-Object { if($_.Length -gt 330){$_.Substring(0,330)}else{$_} }; (Get-Date).ToString('HH:mm:ss')\"},\"exp\":1796319161,\"id\":17,\"kind\":\"ps\",\"timeout\":40}",
   "sig": "c68cdd499f51411bfcbade9431eceed9bec202e4e2a0df68ebdeb5985874c37a4a720a9e3290cfd6296c57cf886da227342fa3c6d56c7bae64c652e712887807"
+ },
+ {
+  "cmd": "{\"args\":{},\"exp\":1796406145,\"id\":18,\"kind\":\"status\",\"timeout\":60}",
+  "sig": "9992997cbbd78ab60889a381c2a858c351fdf3b8cfec03c9b2c435698f45070ae375a474664072e30c0428174560592ca12ff70d2a14b17f1e7ffc457533840e"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'fbshare' } | ForEach-Object { 'pid',$_.ProcessId,$_.CommandLine.Substring(0,[Math]::Min(120,$_.CommandLine.Length)) -join ' ' }; $f='logs\\\\log-2026-12-03.jsonl'; 'share dry_run count', (Select-String -Path $f -Pattern '\\\"event\\\": ?\\\"share\\\"' | Where-Object { $_.Line -match 'dry_run' }).Count -join ' '; 'run_stopped lines', (Select-String -Path $f -Pattern 'run_stopped').Count -join ' '; (Get-Date).ToString('HH:mm:ss')\"},\"exp\":1796406147,\"id\":19,\"kind\":\"ps\",\"timeout\":60}",
+  "sig": "0cb7abab5cfd702a626e5b8aecdb446751fbead9f6480cdb2ee1df7b13fe90fb1f1c92bdaa6da810081fbc027166627a62bc13ac5e6a969dd64db2e092aa2308"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'share|run_stopped|pause|stop' | Select-Object -Last 25 | ForEach-Object { $l=$_.Line; if($l.Length -gt 330){$l.Substring(0,330)}else{$l} }\"},\"exp\":1796406148,\"id\":20,\"kind\":\"ps\",\"timeout\":60}",
+  "sig": "ab948aa6435324f84b6eaa811864cc254964f395428a1b21ea73e9e06a9fe180e7857d67ee0df72caa8e40faa028bd5dd740fafeaef8ba6192e58223a341790e"
  }
 ]
