@@ -89,6 +89,20 @@ class Store:
         rows = self.db.execute("SELECT group_id, last_target_ts FROM groups WHERE page=? ORDER BY COALESCE(last_target_ts,0), group_id", (page,)).fetchall()
         return [r["group_id"] for r in rows if self.targetable(r["group_id"])]
 
+    def pages(self):
+        return [r["page"] for r in self.db.execute("SELECT DISTINCT page FROM groups ORDER BY page")]
+
+    def due_groups(self, limit=9):
+        """Req 52, 95: today's list, least recently targeted first, never a group that is out for the day."""
+        out = []
+        for p in self.pages():
+            for gid in self.order(p):
+                r = self.db.execute("SELECT group_id,page,name,url FROM groups WHERE group_id=?", (gid,)).fetchone()
+                out.append(dict(r))
+                if len(out) >= max(1, int(limit)):
+                    return out
+        return out
+
     def touch(self, gid): self.db.execute("UPDATE groups SET last_target_ts=? WHERE group_id=?", (self.clock(), gid)); self.db.commit()
 
     def mass_reject_today(self, threshold=3):

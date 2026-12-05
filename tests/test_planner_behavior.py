@@ -1,7 +1,7 @@
 import os, sys, json, random, unittest, math
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from fbshare4 import planner as P, behavior as B
-S = json.load(open(os.path.join(os.path.dirname(__file__), "..", "fbshare4", "settings.json")))
+from fbshare import planner as P, behavior as B
+from fbshare.appsettings import DEFAULTS as S
 def lists(n=40): return {"a": [f"a{i}" for i in range(n)], "b": [f"b{i}" for i in range(n)], "c": [], "d": [f"d{i}" for i in range(5)]}
 class TP(unittest.TestCase):
     def test_ramp_58_61(self):

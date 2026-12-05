@@ -1,8 +1,8 @@
 import os, sys, json, tempfile, unittest, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from fbshare4 import machine as M, status as S, guards
-from fbshare4.vision import VisionStop
-from fbshare4.store import Store
+from fbshare import machine as M, status as S, guards
+from fbshare.vision import VisionStop
+from fbshare.store import Store
 class Env:
     def __init__(self, script=None, name_ok=True):
         self.script = script or {}; self.calls = []; self.slept = []; self.logs = []; self.alerts = []; self.cp = []; self.name_ok = name_ok

@@ -1,6 +1,6 @@
 import os, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from fbshare4.store import Store
+from fbshare.store import Store
 PAGES = ("pa", "pb")
 def rows(n, start=1000000): return [{"group_id": str(start + i), "name": f"G{i}", "url": f"https://www.facebook.com/groups/{start+i}"} for i in range(n)]
 class Clock:

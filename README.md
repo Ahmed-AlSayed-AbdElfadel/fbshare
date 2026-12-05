@@ -1,5 +1,16 @@
-# fbshare 4 (clean start)
-Purpose: share one post per brand page into that page's Facebook groups, from Ahmed's laptop only, with Gemini Vision as the eye.
-How to run: manually, by Ahmed's decision. Default is DRY RUN (never presses Post). `py -m fbshare4 run` = dry. Live needs a one-run signed order (req 20).
-Never does: autostart (no Startup entry, no autostart_live.flag), comments/replies/reactions, password handling, captcha/identity checks, DOM clicks or page scripts, any server except Facebook (browser), Gemini API, private Telegram monitor group, and the signed update/command channel (decision pending).
-Folders: fbshare4/ code | data/ db+imports | logs/ | screens/ | reports/ | anchors/ visual references | docs/.
+# fbshare 4.0.0 (dry by default)
+
+Windows laptop only. Python 3.10+, then: pip install pyautogui pillow pygetwindow tzdata
+
+Commands (Windows Terminal, in the program folder):
+- py -m fbshare.main doctor        checks Python, packages, Chrome, profile, key, calibration
+- py -m fbshare.main audit         clean-state audit (autostart flag, startup entries, signature, secrets, calibration)
+- py -m fbshare.main remove-startup  removes old 3.x startup scripts
+- py -m fbshare.main set-key       saves the Gemini key (hidden prompt, DPAPI)
+- py -m fbshare.main calibrate     fresh calibration v2 in the dedicated Chrome profile
+- py -m fbshare.main groups groups.csv   all-or-nothing import
+- py -m fbshare.main run           DRY run: every step except Post
+- py -m fbshare.main update        signed update check
+
+Live: there is no setting, flag or remote command that starts a live run. It needs one signed single-use order file
+and a previous dry run: py -m fbshare.main run --live --order live_order.json. Nothing starts at boot.

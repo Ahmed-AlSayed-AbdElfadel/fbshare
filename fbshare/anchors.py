@@ -1,0 +1,95 @@
+"""Calibration v2: one box + one anchor picture per control, plus the screen and Chrome it was made on (req 106, 112, 148).
+Before every click the anchor is compared with the live screen. If the anchor no longer matches, nothing is clicked.
+The anchor is a small crop of the control itself, stored as a signature (no image file needed at runtime)."""
+import json
+import os
+import time
+
+from . import imagelogic
+
+VERSION = 2
+ITEMS = ("share_button", "share_dialog", "search_field", "first_result", "chip", "next_button", "caption_box", "post_button")
+
+
+class AnchorError(Exception):
+    def __init__(self, why):
+        super().__init__(why)
+        self.why = why
+
+
+def empty(screen=None, chrome=None):
+    return {"version": VERSION, "created": int(time.time()), "screen": screen or {}, "chrome": chrome or {},
+            "items": {}}
+
+
+def save(path, data):
+    data = dict(data)
+    data["version"] = VERSION
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    return path
+
+
+def load(path):
+    try:
+        d = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        raise AnchorError("calibration_missing")
+    if not isinstance(d, dict) or int(d.get("version", 0)) < VERSION:
+        raise AnchorError("calibration_old")          # 3.4.2 files are not reused: fresh calibration for 4.0.0
+    if not isinstance(d.get("items"), dict) or not d["items"]:
+        raise AnchorError("calibration_empty")
+    return d
+
+
+def box_ok(box, size):
+    if not box or len(box) != 4:
+        return False
+    x1, y1, x2, y2 = [int(v) for v in box]
+    return 0 <= x1 < x2 <= size[0] and 0 <= y1 < y2 <= size[1] and (x2 - x1) >= 8 and (y2 - y1) >= 8
+
+
+def record(data, name, box, img, margin=6):
+    """Store the box and the signature of the control inside it. The anchor is the inner area of the box."""
+    if name not in ITEMS:
+        raise AnchorError("unknown_item:" + name)
+    if not box_ok(box, img.size):
+        raise AnchorError("box_out_of_screen")
+    x1, y1, x2, y2 = [int(v) for v in box]
+    inner = (x1 + margin, y1 + margin, max(x1 + margin + 4, x2 - margin), max(y1 + margin + 4, y2 - margin))
+    sig = imagelogic.signature(imagelogic.crop_work(img, inner))
+    data["items"][name] = {"box": [x1, y1, x2, y2], "anchor": sig.hex(), "created": int(time.time())}
+    return data
+
+
+def verify(data, name, img):
+    """Req 148: the control must still look like it did at calibration time, else refuse."""
+    it = (data.get("items") or {}).get(name)
+    if not it:
+        raise AnchorError("item_not_calibrated:" + name)
+    box = it["box"]
+    if not box_ok(box, img.size):
+        raise AnchorError("box_out_of_screen")
+    x1, y1, x2, y2 = box
+    inner = (x1 + 6, y1 + 6, max(x1 + 10, x2 - 6), max(y1 + 10, y2 - 6))
+    now = imagelogic.signature(imagelogic.crop_work(img, inner))
+    if not imagelogic.sig_close(bytes.fromhex(it["anchor"]), now):
+        raise AnchorError("anchor_mismatch:" + name)
+    return box
+
+
+def geometry_ok(data, screen_size, chrome_rect=None):
+    """The window and the screen must be the ones the calibration was made on (req 148)."""
+    sc = data.get("screen") or {}
+    if sc.get("w") and (abs(int(sc["w"]) - screen_size[0]) > 2 or abs(int(sc["h"]) - screen_size[1]) > 2):
+        return False, "screen_size_changed"
+    want = (data.get("chrome") or {}).get("rect")
+    if want and chrome_rect:
+        for k in ("left", "top", "width", "height"):
+            if abs(int(want[k]) - int(chrome_rect[k])) > 6:
+                return False, "chrome_window_moved"
+    return True, ""

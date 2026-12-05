@@ -1,8 +1,8 @@
 import os, sys, json, random, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from PIL import Image, ImageDraw
-from fbshare4 import vision as V, imagelogic as I
-S = json.load(open(os.path.join(os.path.dirname(__file__), "..", "fbshare4", "settings.json")))
+from fbshare import vision as V, imagelogic as I
+from fbshare.appsettings import DEFAULTS as S
 def ok(c=0.9, m=True): return json.dumps({"element": "share", "x": 10, "y": 20, "confidence": c, "match": m})
 class Clk:
     def __init__(s): s.t = 0.0
@@ -84,7 +84,7 @@ class TI(unittest.TestCase):
         a = screen(); b = screen(); ImageDraw.Draw(b).rectangle((60, 320, 300, 360), fill=(40, 200, 40)); ImageDraw.Draw(b).rectangle((50, 50, 400, 300), fill=(250, 250, 0))
         self.assertFalse(I.stable_pair(a, b, WORK, VID))
     def test_flow_157(self):
-        from fbshare4 import guards as g
+        from fbshare import guards as g
         a, b = screen(), screen(); ImageDraw.Draw(b).rectangle((50, 50, 400, 300), fill=(250, 250, 0))
         self.assertEqual(g.stability_decision(I.work_signature(a, WORK, VID), I.work_signature(b, WORK, VID), False) if I.sig_close(I.work_signature(a, WORK, VID), I.work_signature(b, WORK, VID)) is False else "ask", "retake")
     def test_monitor_jpeg_124(self):

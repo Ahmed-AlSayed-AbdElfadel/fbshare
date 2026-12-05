@@ -31,7 +31,7 @@ def run_group(env, group, mode, state=None, order=None):
                 break
             except (VisionStop, guards.Refuse) as e:
                 why = getattr(e, "why", str(e)); cat = "vision" if isinstance(e, VisionStop) else "navigation"
-                if why in ("anchor_mismatch", "low_confidence", "chip_mismatch_A", "chip_mismatch_B", "chip_unreadable", "vision_limit"):
+                if why in ("anchor_mismatch", "blank_region", "caption_placeholder", "post_outside_box", "low_confidence", "chip_mismatch_A", "chip_mismatch_B", "chip_unreadable", "vision_limit"):
                     raise GroupStop(why, cat)                                                                              # req 102, 114, 117, 152
                 if why in ("vision_too_slow", "vision_failing"): raise Abort(why, "vision")                                 # req 120, 154
                 tries += 1
@@ -70,6 +70,7 @@ def run_session(env, store, groups, mode, run_id, max_consecutive=3):
     env.log("summary", json.dumps(summary)); return summary
 
 def save_checkpoint(path, state):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f: json.dump(state, f); f.flush(); os.fsync(f.fileno())
     os.replace(tmp, path)

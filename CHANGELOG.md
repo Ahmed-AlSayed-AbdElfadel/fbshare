@@ -1,3 +1,4 @@
-# CHANGELOG
-Format: date | version | change | reason | requested by (request #)
-2026-12-05 | 4.0.0-dev | clean start from empty folder; 3.4.2 (04fdbff) used as read-only reference | req 1,3 | Ahmed (spec 157)
+# 4.0.0
+Clean start. Package fbshare, .py only. Defaults in appsettings.py (hard clamps, dry pinned). Anchors/calibration v2.
+Signed single-use live order (orderfile.py). Clean-state audit. Real adapters: capture, winmouse, chrome, gemini.
+bridge: no install at boot, no remote live start. 3.4.2 calibration is not reused.

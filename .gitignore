@@ -1,0 +1,14 @@
+config.json
+settings.json
+calibration.json
+groups.csv
+fbshare.sqlite
+logs/
+dryrun_shots/
+chrome_profile/
+backups/
+update_key.pub
+order_key.pub
+live_order.json
+*.key
+__pycache__/

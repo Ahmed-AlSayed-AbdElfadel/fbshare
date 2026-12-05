@@ -1,6 +1,6 @@
 import os, sys, tempfile, unittest, json
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-from fbshare4 import guards as g
+from fbshare import guards as g
 
 class T(unittest.TestCase):
     def test_conf_gate_151(self):                      # req 151, 114
@@ -40,7 +40,7 @@ class T(unittest.TestCase):
             with self.assertRaises(g.Refuse): g.validate_order(*args)
         with self.assertRaises(g.Refuse): g.validate_order({"id": 6}, 1, 0, set())
     def test_settings_no_live_flag(self):
-        s = json.load(open(os.path.join(os.path.dirname(__file__), "..", "fbshare4", "settings.json")))
+        from fbshare.appsettings import DEFAULTS as s
         self.assertEqual(s["mode_default"], "dry"); self.assertFalse(s["autostart_live_flag_allowed"])
         self.assertEqual(s["confidence_min"], 0.7); self.assertEqual(s["vision_call_timeout_s"], 40)
 if __name__ == "__main__": unittest.main()
