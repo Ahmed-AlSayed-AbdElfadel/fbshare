@@ -6,8 +6,9 @@ Nothing here is laptop-proven yet. Every line below says what the artifact shows
 `fbshare/` is .py only. `VERSION` is 4.0.0. `RELEASE.sig` is produced by the release signer after review; the laptop
 only holds the public key.
 
-## Tests (135, simulator)
-`python3 tests/test_<name>.py` for each file. They prove the decisions: dry never presses Post, a live Post needs a
+## Tests (simulator)
+`python3 tests/run_all.py` runs every test file and writes the count into docs/test_list.md; the count is not
+repeated here, so it cannot go stale. They prove the decisions: dry never presses Post, a live Post needs a
 signed single-use order and confidence >= 0.7, an anchor mismatch or a moved window means no click, the chip guard
 refuses a wrong chip, three failures stop the session, verification or a restriction aborts, the order id cannot be
 replayed, the audit fails on a flag or a tampered file.
@@ -28,12 +29,51 @@ landed inside the expected box.
 Version file, no `autostart_live.flag`, no startup entry, no pending order, dedicated Chrome profile, calibration v2,
 release signature over every installed file, no key in config, dry pinned as the default.
 
+## Public audit: the gate before any push (`python3 docs/audit_public.py`)
+
+No push happens without it. Whoever pushes runs it on the tree, then again on the staged index (`--staged`), and a
+non-zero exit stops the push. `--list-rules` prints every rule with its exact pattern, so the search can be
+reproduced by hand, line by line.
+
+- Key material: a Google API key (`AIza` plus 35 characters), `ghp_` and `github_pat_` tokens, a PEM private-key
+  block, a Telegram bot token as `id:secret`, a 64-hex string, a 43-character base64 or urlsafe-base64 seed, and both
+  signing keys in raw, hex, base64 and urlsafe-base64 form whenever their key file is present (`--key-file`, or
+  `update_key.pub` / `cmd_key.pub` next to the program).
+- Real personal data: a Facebook group URL whose id is 8 or more digits, a bare number of 15 to 17 digits, a Telegram
+  link (the real caption carries it), a `captions` value long enough to be a real caption, and a long Arabic run
+  inside a data file.
+- Files that never leave the laptop: `logs/` and `*.log`, `config.json`, `settings.json`, `*.sqlite` and `*.db`,
+  `calibration.json` and `anchors/`, a Chrome profile, `groups.csv`, a screenshot, a private key file, a live order, a
+  bridge state, a command queue, and any binary file.
+- It prints the rule, the file, the line and a redacted preview, and never the value it caught, so running the audit
+  cannot leak what it found. Exit 0 is clean, 1 is a hit, 2 is a check that could not run (no git, bad argument); 1 and
+  2 both stop the push.
+- The key import chain it protects is written out in docs/key_import.md: who runs `import-key`, what it reads, what it
+  stores encrypted, what it prints, and the test that proves the printed line holds no run of the key.
+
+The tree hash in docs/manifest.md is the SHA-256 of the sorted `"<sha256>  <path>"` lines of that table, one per row,
+two spaces, each ending with a newline. Recompute it from the tree and compare:
+
+```
+python3 - <<'EOF'
+import hashlib, re
+rows = []
+for line in open("docs/manifest.md", encoding="utf-8"):
+    m = re.match(r"^\| ([^|]+) \| (\d+) \| ([0-9a-f]{64}) \|$", line.strip())
+    if m:
+        rows.append((m.group(1).strip(), m.group(3)))
+print(hashlib.sha256("".join("%s  %s\n" % (d, r) for r, d in sorted(rows)).encode()).hexdigest())
+EOF
+```
+
+`python3 docs/selfcheck.py` does the same thing and also checks every row against the real file.
+
 ## Preflight (`py -m fbshare.main preflight`)
 Doctor, audit, model access, calibration presence. It clicks nothing. A failed audit blocks live, not dry.
 
 ## Readiness wording
 A request counts as ready only when all 157 requests have logic evidence AND the laptop evidence exists (dry windows,
-screen table, calibration report, mouse logs, Gemini chat). Copy 6 has logic evidence for 118 of 157 and laptop evidence
+screen table, calibration report, mouse logs, Gemini chat). This copy has logic evidence for 118 of 157 and laptop evidence
 for 0 of 157. It is not "150 done": no count of done requests is claimed beyond what the table shows per row.
 
 ## Still missing for full evidence

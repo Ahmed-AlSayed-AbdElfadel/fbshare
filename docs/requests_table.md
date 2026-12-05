@@ -1,6 +1,6 @@
 # Requests table (157) - fbshare 4.0.0
 
-Copy: review copy 6. Commit: (filled by whoever pushes this copy)
+Copy: review copy 9. Commit: (filled by whoever pushes this copy)
 
 Logic Done = a simulator test in this tree proves the logic. Laptop Done = a real dry window on the laptop proved it.
 Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about the real screen.
@@ -8,9 +8,9 @@ Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about t
 | # | Logic Done (simulator) | Laptop Done (real UI) | Code that mentions it |
 |---|---|---|---|
 | 1 | no simulator test | no | - |
-| 2 | test_new_pieces.py::test_model_ids_are_the_3_4_2_ones | no | - |
-| 3 | test_new_pieces.py::test_model_ids_are_the_3_4_2_ones | no | capture.py |
-| 4 | test_new_pieces.py::test_model_ids_are_the_3_4_2_ones | no | appsettings.py |
+| 2 | test_copy9.py::test_the_default_source_is_the_3_4_2_program_folder, test_new_pieces.py::test_model_ids_are_the_3_4_2_ones | no | - |
+| 3 | test_copy9.py::test_the_default_source_is_the_3_4_2_program_folder, test_new_pieces.py::test_model_ids_are_the_3_4_2_ones | no | capture.py |
+| 4 | test_copy9.py::test_the_default_source_is_the_3_4_2_program_folder, test_new_pieces.py::test_model_ids_are_the_3_4_2_ones | no | appsettings.py |
 | 5 | no simulator test | no | - |
 | 6 | no simulator test | no | - |
 | 7 | test_adapters.py::test_dry_full_run_no_post_7_20, test_machine_status.py::test_dry_never_posts_7_20 | no | __init__.py, appsettings.py, machine.py, main.py |

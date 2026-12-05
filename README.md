@@ -8,7 +8,8 @@ Commands (Windows Terminal, in the program folder):
 - py -m fbshare.main remove-startup  removes old 3.x startup scripts
 - py -m fbshare.main set-key       saves the Gemini key (hidden prompt, DPAPI)
 - py -m fbshare.main calibrate     fresh calibration v2 in the dedicated Chrome profile
-- py -m fbshare.main groups groups.csv   all-or-nothing import
+- py -m fbshare.main groups groups.csv   all-or-nothing import of one page
+- py -m fbshare.main import-342   one command: the 3.4.2 accepted_groups.csv in, every page imported
 - py -m fbshare.main run           DRY run: every step except Post
 - py -m fbshare.main update        signed update check
 

@@ -32,8 +32,14 @@ If any line prints `REFUSED` or `FAIL`, stop and send Main that exact line. Neve
 13. `notepad config.json`
     Fill `captions` (one string per page), `post_kind` (`normal` or `reel`, matching step 10), `update.repo` and
     `update.branch` (`clean-start`). Save and close.
-14. `py -m fbshare.main groups groups.csv`
-    Expect `imported N groups from groups.csv`.
+14. Bring the group lists in from the 3.4.2 folder, one command, no editing:
+    `py -m fbshare.main import-342`
+    Expect one line per page and a total, for example
+    `page mybag: 62 groups` / `page khatwa: 59 groups` / `total: 121 groups imported for 2 pages`.
+    It reads `%USERPROFILE%\fbshare\accepted_groups.csv`; if the 3.4.2 folder is somewhere else, run
+    `py -m fbshare.main lists` there first and then `py -m fbshare.main import-342 --from "<that folder>\accepted_groups.csv"`.
+    If any row is bad it prints `REFUSED: bad_rows_in_source`, the row numbers and why, and imports nothing.
+    A list you built by hand still goes in with `py -m fbshare.main groups groups.csv`.
 15. `py -m fbshare.main preflight`
     Expect `preflight: ready for a dry run`. A failed audit blocks live, not dry.
 16. `py -m fbshare.main run`

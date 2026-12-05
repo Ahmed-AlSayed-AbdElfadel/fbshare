@@ -1,4 +1,13 @@
-# 4.0.0 (review copy 7)
+# 4.0.0 (review copy 9)
+- `py -m fbshare.main import-342`: the 3.4.2 accepted_groups.csv in, every page imported, one line per page and a
+  total, nothing imported when a row is bad. No manual splitting and no URL column to fill.
+- `docs/audit_public.py`: the public-tree audit, and the gate before any push. It refuses key material in every form
+  we know, real group ids, captions and Telegram links, and every file that belongs only on the laptop (logs,
+  databases, config.json, calibration, Chrome profile, group lists, screenshots, private keys, runtime state).
+  `--list-rules` prints the exact patterns; a hit exits non-zero.
+- docs/key_import.md: the Gemini key chain for review (who runs `import-key`, what it reads, what it stores
+  encrypted, what it prints), with a test that the printed line holds no run of the key.
+- docs/manifest.md carries a tree hash over its own rows, recomputed by docs/selfcheck.py.
 - bridge: `_spawn` no longer builds a live command line at all; there is no `--live` anywhere in bridge.py.
 - The live gate needs a successful dry run (`result='dry_ok'`) for every page in the session, not just any attempt.
 - A caption list is refused instead of silently taking its first variant; captions are one string per page.

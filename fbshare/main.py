@@ -120,6 +120,29 @@ def cmd_groups(args):
     return 0
 
 
+def cmd_import_342(args):
+    """One command: the 3.4.2 accepted_groups.csv in, the 4.0.0 store out, page by page. Nothing imported if a row is bad."""
+    from . import import342
+    src = args.source or import342.default_source()
+    try:
+        res = import342.import_342(src, root_dir())
+    except import342.Import342Error as e:
+        say("REFUSED: " + e.why + " (" + os.path.basename(src) + ")")
+        for row, why in e.bad[:20]:
+            say("  row %s: %s" % (row, why))
+        if e.why == "source_not_found":
+            say("looked for: " + src)
+            say("run `py -m fbshare.main lists` in the 3.4.2 folder, then pass its accepted_groups.csv with --from")
+        else:
+            say("nothing imported (all or nothing)")
+        return 2
+    say("import-342: read %d rows from %s" % (res["rows"], res["source"]))
+    for page, n in res["pages"]:
+        say("page %s: %d groups" % (page, n))
+    say("total: %d groups imported for %d pages" % (res["total"], len(res["pages"])))
+    return 0
+
+
 def _store(root):
     return storemod.Store(os.path.join(root, "fbshare.sqlite"))
 
@@ -458,6 +481,7 @@ def build_parser():
     rb.add_argument("--restore"); rb.add_argument("--dry-run", action="store_true")
     sub.add_parser("models-check")
     ik = sub.add_parser("import-key"); ik.add_argument("--from", dest="source", default=None)
+    i3 = sub.add_parser("import-342"); i3.add_argument("--from", dest="source", default=None)
     sc = sub.add_parser("screen-cases"); sc.add_argument("--dir", default="screen_cases")
     sub.add_parser("preflight")
     st = sub.add_parser("screen-test"); st.add_argument("--dir", default="screen_cases"); st.add_argument("--min", type=int, default=20)
@@ -471,7 +495,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     fn = {"version": cmd_version, "doctor": cmd_doctor, "audit": cmd_audit, "set-key": cmd_set_key,
           "groups": cmd_groups, "run": cmd_run, "update": cmd_update, "bridge": cmd_bridge,
-          "calibrate": cmd_calibrate, "remove-startup": cmd_remove_startup, "rollback": cmd_rollback, "set-cmd-key": cmd_set_cmd_key, "models-check": cmd_models_check, "import-key": cmd_import_key, "login": cmd_login, "screen-test": cmd_screen_test, "preflight": cmd_preflight, "screen-cases": cmd_screen_cases,
+          "calibrate": cmd_calibrate, "remove-startup": cmd_remove_startup, "rollback": cmd_rollback, "set-cmd-key": cmd_set_cmd_key, "models-check": cmd_models_check, "import-key": cmd_import_key, "import-342": cmd_import_342, "login": cmd_login, "screen-test": cmd_screen_test, "preflight": cmd_preflight, "screen-cases": cmd_screen_cases,
           "dry-windows": cmd_dry_windows}.get(args.cmd)
     if fn is None:
         build_parser().print_help()

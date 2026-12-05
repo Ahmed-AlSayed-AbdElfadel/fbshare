@@ -34,3 +34,21 @@
 | personal data | The real Telegram chat id is out of config.py, recorder.py and the tests. | TNoPersonalData |
 
 Nothing else changed in this copy: dry still cannot press Post, live still needs a signed single-use order, and nothing starts at boot.
+
+## Copy 8 (Rio's two audit conditions)
+
+| item | change | test |
+|---|---|---|
+| 1 | `docs/audit_public.py`: the public-tree audit. Its exact patterns are printed by `--list-rules`: Google API keys, `ghp_` and `github_pat_` tokens, PEM private-key blocks, Telegram bot tokens as `id:secret`, 64-hex strings, 43-character base64 and urlsafe-base64 seeds, and both signing keys in raw, hex, base64 and urlsafe-base64 form. It also fails on a real group URL, a bare 15-17 digit id, a Telegram link, a real-looking caption, a long Arabic run in a data file, a log, a database, `config.json`, `settings.json`, a calibration file, a Chrome profile, a group list, a screenshot, a private key file, runtime state or a binary file. | test_copy8.py::TAuditGate (10 tests) |
+| 2 | It is the gate: the audit exits non-zero on a hit and docs/evidence.md says no push happens without it, on the tree and on the staged index. | TAuditGate::test_the_staged_index_is_checked_before_a_push, test_evidence_says_no_push_happens_without_the_audit |
+| 3 | `docs/key_import.md` writes out the whole chain for Rio: who runs `import-key`, the three sources it reads, the DPAPI store it writes, the source/kind/character-count line it prints, and everything the key never reaches. | TImportPrivacy (3 tests): the result and the printed line are searched for the key and for every 8-character run of it. |
+| 4 | `docs/manifest.md` carries a tree hash: the SHA-256 of the sorted `"<sha256>  <path>"` lines of its own table, with the commit line kept as the placeholder. `docs/selfcheck.py` recomputes it and fails when it does not match. | TManifestTreeHash (2 tests) |
+
+## Copy 9 (the group lists, one command)
+
+| item | change | test |
+|---|---|---|
+| import-342 | `py -m fbshare.main import-342 [--from PATH]`: reads the 3.4.2 `accepted_groups.csv` (group_id, page_id, name, post_count), groups the rows by page_id, builds the URL from the group_id, imports every page into the 4.0.0 store, and prints one line per page plus a total. Default source `%USERPROFILE%\fbshare\accepted_groups.csv`. A single bad row refuses the whole file with the row number and a named reason (`bad_or_missing_id`, `duplicate_id`, `empty_name`, `bad_page`, `bad_url`) and imports nothing. | test_copy9.py::TConvert (3), TImport342 (6), TImport342Cli (3) |
+
+Additive only: a new module `fbshare/import342.py` and a new CLI command. Nothing on the run path changed.
+

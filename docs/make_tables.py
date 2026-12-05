@@ -64,7 +64,7 @@ def requests_table():
         rows.append((n, logic, "no", ", ".join(sorted(c.get(n, []))) or "-"))
     logic_done = sum(1 for r in rows if r[1] != "no simulator test")
     lines = ["# Requests table (157) - fbshare 4.0.0", "",
-             "Copy: review copy 6. Commit: " + COMMIT, "",
+             "Copy: review copy 9. Commit: " + COMMIT, "",
              "Logic Done = a simulator test in this tree proves the logic. Laptop Done = a real dry window on the laptop proved it.",
              "Logic Done: %d of 157. Laptop Done: 0 of 157. Neither number is a claim about the real screen." % logic_done, "",
              "| # | Logic Done (simulator) | Laptop Done (real UI) | Code that mentions it |",
@@ -84,29 +84,44 @@ def sha256(path):
     return h.hexdigest()
 
 
+def tree_hash(rows):
+    """The tree hash: sha256 over the sorted "<sha256>  <path>" lines, one per row, each ending with a newline.
+    Anyone can recompute it from the table itself, so a changed file cannot hide behind a matching file count."""
+    body = "".join("%s  %s\n" % (digest, rel) for rel, _size, digest in sorted(rows))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
 def manifest():
-    lines = ["# File manifest - fbshare 4.0.0, review copy 7", "",
-             "Commit: " + COMMIT + " (the hash of the pushed commit, added by whoever pushes this copy).", "",
-             "Every shipped file with its SHA-256, one row per real file in the tree. This file itself is not listed:",
-             "its own hash cannot be inside itself. RELEASE.sig covers the installable files (fbshare/*.py, tests/*.py,",
-             "VERSION, README.md, config.example.json, .gitignore).", "",
-             "| file | bytes | sha256 |", "|---|---|---|"]
-    total = 0
+    rows = []
     for base, dirs, files in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in ("__pycache__", "logs", "backups", "anchors", "screen_cases", ".git")]
-        for f in sorted(files):
+        for f in files:
             p = os.path.join(base, f)
             rel = os.path.relpath(p, ROOT).replace(os.sep, "/")
             if rel.startswith("logs/") or rel.startswith("backups/") or rel == "docs/manifest.md":
                 continue
             if rel in RUNTIME or rel.startswith("anchors/") or rel.startswith("dryrun_shots/"):
                 continue
-            total += 1
-            lines.append("| %s | %d | %s |" % (rel, os.path.getsize(p), sha256(p)))
-    lines.insert(6, "%d files." % total)
+            rows.append((rel, os.path.getsize(p), sha256(p)))
+    rows.sort()
+    lines = ["# File manifest - fbshare 4.0.0, review copy 9", "",
+             "Commit: " + COMMIT + " (the hash of the pushed commit, added by whoever pushes this copy).", "",
+             "The tree hash is the sha256 of the %d sorted \"<sha256>  <path>\" lines below: two spaces between the" % len(rows),
+             "hash and the path, one line per row, each ending with a newline, sorted by path. Recompute it from this",
+             "table and compare:",
+             "",
+             "Tree hash: " + tree_hash(rows),
+             "",
+             "%d files." % len(rows),
+             "Every shipped file with its SHA-256, one row per real file in the tree. This file itself is not listed:",
+             "its own hash cannot be inside itself. RELEASE.sig covers the installable files (fbshare/*.py, tests/*.py,",
+             "VERSION, README.md, config.example.json, .gitignore).", "",
+             "| file | bytes | sha256 |", "|---|---|---|"]
+    for rel, size, digest in rows:
+        lines.append("| %s | %d | %s |" % (rel, size, digest))
     path = os.path.join(ROOT, "docs", "manifest.md")
     open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
-    return path, total
+    return path, len(rows)
 
 
 if __name__ == "__main__":
