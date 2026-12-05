@@ -1,7 +1,7 @@
 """One-group share flow as a state machine (req 91-106, 137, 145-148). All side effects go through an injected `env`
 (real mouse/vision on the laptop, a simulator in tests). Dry mode never presses Post (req 7, 20, 21)."""
 import json, os
-from . import guards
+from . import guards, planner
 from .vision import VisionStop
 
 STEPS = ("open_page", "open_post", "share_button", "share_dialog", "select_group", "confirm_group", "preview", "post_click", "verify_result")
@@ -33,7 +33,7 @@ def run_group(env, group, mode, state=None, order=None):
             except (VisionStop, guards.Refuse) as e:
                 why = getattr(e, "why", str(e)); cat = "vision" if isinstance(e, VisionStop) else "navigation"
                 if why in ("anchor_mismatch", "blank_region", "caption_placeholder", "post_outside_box", "low_confidence", "chip_mismatch_A", "chip_mismatch_B", "chip_unreadable", "vision_limit",
-                        "target_mismatch", "target_unreadable", "target_region_unknown"):
+                        "target_mismatch", "target_unreadable", "target_region_unknown", "row_region_unknown"):
                     raise GroupStop(why, cat)                                                                              # req 102, 114, 117, 152
                 if why in ("vision_too_slow", "vision_failing"): raise Abort(why, "vision")                                 # req 120, 154
                 tries += 1
@@ -46,7 +46,8 @@ def run_group(env, group, mode, state=None, order=None):
         if out.get("unexpected_popup"): env.close_popup(); env.log(step, "popup_closed_no_action")                         # req 100
         if out.get("verification") or out.get("restriction"): raise Abort("verification_or_restriction", "session")         # req 23, 24, 143
         if out.get("session_expired"): raise Abort("session_expired", "session")                                            # req 33
-        if step == "confirm_group" and not out.get("name_matches"): raise GroupStop("group_name_mismatch", "vision")        # req 93
+        if step == "confirm_group" and out.get("name_matches") is False: raise GroupStop("group_name_mismatch", "vision")    # req 93
+        # name_matches None means this UI has no chip: the group row already decided before the click (req 152)
         st["done"].append(step); st["last"] = out; env.checkpoint(st)                                                         # req 147
     res = st.get("last", {}).get("result", "dry_ok" if mode != "live" else "uncertain")
     if mode == "live" and res not in ("posted", "pending", "rejected"): res = "uncertain"                                      # req 96
@@ -54,7 +55,11 @@ def run_group(env, group, mode, state=None, order=None):
 
 def run_session(env, store, groups, mode, run_id, max_consecutive=3, resume=None):
     """Req 95, 102, 103, 104, 105: one try per group, 3 failures in a row stop the session."""
-    summary = {"ok": 0, "pending": 0, "failed": 0, "uncertain": 0, "rejected": 0, "aborted": None}; fails = 0
+    summary = {"ok": 0, "pending": 0, "failed": 0, "uncertain": 0, "rejected": 0, "duplicate_name": 0, "aborted": None}; fails = 0
+    groups, dup = planner.duplicate_name_exclusions(groups)                  # req 152 follow-up: first one wins, later dups skip
+    for d in dup: env.log("skip", "duplicate_name:%s" % d["group_id"])
+    summary["duplicate_name"] = len(dup)
+    if dup: summary["skipped_duplicate_name"] = [d["group_id"] for d in dup]
     for g in groups:
         if not store.targetable(g["group_id"]): env.log("skip", f"not_targetable:{g['group_id']}"); continue
         store.touch(g["group_id"])

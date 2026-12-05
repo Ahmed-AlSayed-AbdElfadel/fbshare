@@ -9,9 +9,11 @@ only holds the public key.
 ## Tests (simulator)
 `python3 tests/run_all.py` runs every test file and writes the count into docs/test_list.md; the count is not
 repeated here, so it cannot go stale. They prove the decisions: dry never presses Post, a live Post needs a
-signed single-use order and confidence >= 0.7, an anchor mismatch or a moved window means no click, the chip guard
-refuses a wrong chip, three failures stop the session, verification or a restriction aborts, the order id cannot be
-replayed, the audit fails on a flag or a tampered file.
+signed single-use order and confidence >= 0.7, an anchor mismatch or a moved window means no click, the group row is
+read twice before it is clicked and a different or unreadable row stops the group (`target_mismatch`,
+`target_unreadable`) with no click, a name two groups share is posted once, in the first planned group, with the later ones skipped as `duplicate_name`, a calibrated
+chip is a second check on top of the row and never the only one, three failures stop the session, verification or a
+restriction aborts, the order id cannot be replayed, the audit fails on a flag or a tampered file.
 They do not prove any real screen, mouse, Chrome or Gemini behaviour.
 
 ## A dry window (`logs/drywindows/wNN/`)
@@ -21,9 +23,12 @@ They do not prove any real screen, mouse, Chrome or Gemini behaviour.
 - `logs/drywindows/summary.md` and `.json`: the table of all windows.
 
 ## Screen table (`logs/screens/screen_table.md`)
-20 cases: 12 normal, 4 refusals (login, checkpoint, restriction, blank), 4 video-motion (two frames plus the video
-box, so a moving video must not count as a changed screen). A pass means the expected answer came back and the point
-landed inside the expected box.
+23 cases: 11 normal, 4 row cases (req 152: a matching row, two different rows, one unreadable row), 4 refusals
+(login, checkpoint, restriction, blank), 4 video-motion (two frames plus the video box, so a moving video must not
+count as a changed screen). A normal case passes when the expected answer came back and the point landed inside the
+expected box. A row case passes when two reads of the first group row give the expected guard outcome (`pass`,
+`target_mismatch`, `target_unreadable`), which is the check that decides the click. The row cases are required for the
+full 20/20: `min_cases` is 20 and the table cannot be all-pass without them.
 
 ## Audit (`py -m fbshare.main audit`)
 Version file, no `autostart_live.flag`, no startup entry, no pending order, dedicated Chrome profile, calibration v2,

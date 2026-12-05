@@ -241,9 +241,9 @@ class Driver:
         box = self._item_box("first_result")
         if box is None:
             raise guards.Refuse("target_region_unknown")
-        a = self._read_text(self.screen.grab(), box, self.ROW_QUESTION)
+        a = self._read_text(self.screen.grab(), box, self.ROW_QUESTION, reason="row_region_unknown")
         self.sleep_between(0.4, 1.0)
-        b = self._read_text(self.screen.grab(), box, self.ROW_QUESTION)
+        b = self._read_text(self.screen.grab(), box, self.ROW_QUESTION, reason="row_region_unknown")
         self.log("row_check", "two reads of the first row", group=gid_of(group), read_a=a[:60], read_b=b[:60])
         guards.row_guard(a, b, name)
         self._click_item("first_result", group, "select_group")
@@ -252,9 +252,12 @@ class Driver:
     def _step_confirm_group(self, group):
         """Req 152: the target was already confirmed on the group row, before the click, by `_step_select_group`.
         A calibrated chip is an extra, independent guard where the UI shows one. Without a chip the run records
-        `chip not_calibrated` once and moves on: the row check is what stops a wrong target, never the search box."""
+        `chip not_calibrated` once and moves on: the row check is what stops a wrong target, never the search box.
+        `name_matches` is True only when a chip was actually read and matched. With no chip it is None, because nothing
+        on this screen confirmed the name: the row already did, before the click."""
         want = group.get("name") or ""
         cal = self._calibration()
+        out = {"name_matches": None, "row_checked": True, "chip_checked": False}
         box = self._item_box("chip")
         if box is None:
             self._say_once("chip", "not_calibrated")
@@ -263,11 +266,12 @@ class Driver:
             b = self._read_text(self.screen.grab(), box, "the selected group chip")
             guards.chip_guard(a, "", want, b)
             self.log("confirm_group", want, group=gid_of(group), chip=a)
+            out.update(chip_checked=True, name_matches=True, chip=a)
         if "next_button" in cal["items"]:
             self._click_item("next_button", group, "next")      # target verified, now go to the composer
         else:
             self._say_once("next_button", "not_calibrated")
-        return {"name_matches": True}
+        return out
 
     def caption_for(self, group):
         """The caption of THIS group's page, and nothing else. A page without a caption stops the group:
@@ -345,10 +349,11 @@ class Driver:
             raise guards.Refuse(e.why)
         return d
 
-    def _read_text(self, img, box, what):
-        """A text read of one region. Uses vision with a text target; a low confidence stops the group (req 152)."""
+    def _read_text(self, img, box, what, reason="chip_region_unknown"):
+        """A text read of one region. Uses vision with a text target; a low confidence stops the group (req 152).
+        `reason` names the region that was missing: a row read never reports itself as a chip read."""
         if not box or box[2] - box[0] < 8:
-            raise guards.Refuse("chip_region_unknown")
+            raise guards.Refuse(reason)
         crop = img.crop(box)
         d = self.vision.ask(img, crop, what, take_snapshot=self.screen.grab)
         self.vision_calls += 1

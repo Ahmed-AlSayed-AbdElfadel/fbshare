@@ -4,13 +4,20 @@
   cases/<id>/anchor.jpg      the reference picture of the control
   cases/<id>/case.json       {"target": "Share button", "expect_match": true, "expect_box": [x1,y1,x2,y2]}
 
+`kind: "row"` cases are the req 152 row check: two reads of the first group row, then the same `guards.row_guard`
+the driver runs before it clicks. They carry `row_box`, `planned_name` and `expect` ("pass", "target_mismatch" or
+"target_unreadable"); the second read comes from screen2.jpg when it exists, otherwise from the same screenshot.
 `expect_match: false` cases are the ones that must be refused: a login page, a checkpoint, a video-only screen.
 A case passes only when the answer is the expected one and the point lands inside expect_box.
 The table is written as JSON and Markdown, and it is laptop evidence only when it runs on the laptop."""
 import json
 import os
 
+from . import guards
 from .vision import VisionStop, run_screen_test
+
+ROW_QUESTION = ("Read the group name in the FIRST row of the group list, the row this program is about to click. "
+                "Put only that name, exactly as written. Do not read the search field.")
 
 
 def load_cases(folder):
@@ -31,7 +38,9 @@ def load_cases(folder):
                       "screen2_path": os.path.join(d, "screen2.jpg") if os.path.exists(os.path.join(d, "screen2.jpg")) else "",
                       "target": meta.get("target", ""), "expect_match": bool(meta.get("expect_match")),
                       "expect_box": list(meta.get("expect_box") or [0, 0, 0, 0]),
-                      "video_box": list(meta.get("video_box") or []), "kind": meta.get("kind", "still")})
+                      "video_box": list(meta.get("video_box") or []), "kind": meta.get("kind", "still"),
+                      "row_box": list(meta.get("row_box") or []), "planned_name": meta.get("planned_name") or "",
+                      "expect": meta.get("expect") or "pass"})
     return cases
 
 
@@ -40,6 +49,9 @@ def run(folder, ask, min_cases=20):
     cases = load_cases(folder)
     out = []
     for c in cases:
+        if c.get("kind") == "row":
+            out.append(_row_case(c, ask))
+            continue
         from PIL import Image
         snap, anc = Image.open(c["screen_path"]), Image.open(c["anchor_path"])
         try:
@@ -68,6 +80,36 @@ def run(folder, ask, min_cases=20):
                     "kind": c.get("kind", "still"), "video_ignored": c.get("video_ignored")})
     rec = {"folder": folder, "n": len(out), "passed": sum(1 for r in out if r["pass"]),
            "all_pass": all(r["pass"] for r in out) and len(out) >= int(min_cases), "min_cases": int(min_cases), "rows": out}
+    return rec
+
+
+def _row_case(c, ask):
+    """Req 152 row case: read the first row twice, then run the guard the driver runs. Passes only when the guard's
+    outcome is the expected one. An unfilled row_box is a fail, never a silent pass."""
+    from PIL import Image
+    rec = {"id": c["id"], "target": c["target"], "expected": c["expect"], "actual": "", "point": None,
+           "pass": False, "why": "", "kind": "row", "video_ignored": None}
+    box = list(c.get("row_box") or [])
+    if len(box) != 4 or box[2] - box[0] < 8 or box[3] - box[1] < 8:
+        rec["why"] = "row_box_not_filled"
+        return rec
+    try:
+        first = Image.open(c["screen_path"]).crop(tuple(box))
+        second = Image.open(c["screen2_path"]).crop(tuple(box)) if c.get("screen2_path") else first
+        a = (ask(first, first, ROW_QUESTION) or {}).get("element") or ""
+        b = (ask(second, second, ROW_QUESTION) or {}).get("element") or ""
+    except VisionStop as e:
+        rec.update(actual="vision_refused", why=getattr(e, "why", ""))
+        return rec
+    try:
+        guards.row_guard(a, b, c.get("planned_name") or "")
+        got = "pass"
+    except guards.Refuse as e:
+        got = e.why
+    rec["actual"] = got
+    rec["pass"] = got == rec["expected"]
+    if not rec["pass"]:
+        rec["why"] = "expected %s, got %s" % (rec["expected"], got)
     return rec
 
 

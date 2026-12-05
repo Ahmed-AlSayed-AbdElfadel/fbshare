@@ -1,3 +1,12 @@
+# 4.0.0 (review copy 11)
+- Groups that share a normalized name: the first planned one runs, the later ones are skipped and logged
+  `duplicate_name` with the count in the summary. The name cannot tell two groups apart and the id is not on screen,
+  so keeping all would post twice into the same group.
+- The row path has its own reason (`row_region_unknown`); a row read never reports itself as a chip read.
+- `confirm_group` says honestly whether a chip was checked: `name_matches` is None when no chip exists on the UI.
+- The screen table: the chip case is replaced by four row cases (match, two mismatches, unreadable), required for
+  the full 20/20 before any signed release.
+
 # 4.0.0 (review copy 10)
 - calibration prints one short Arabic line per control, English name on the same line, so the terminal itself says
   what to point at; the two optional controls say they are optional and how to skip.

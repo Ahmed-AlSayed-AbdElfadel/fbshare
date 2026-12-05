@@ -1,6 +1,8 @@
 """Daily plan + ramp (req 57-74). Numbers come from settings.json only (req 74). Dry days use the same plan (req 73)."""
 import random
 
+from . import store
+
 def day_cap(settings, day_index):
     """day_index 0 = first day. Week1 ~30 total, week2 40-50, week3+ 50-70 (hard ceiling, req 61). Day 0 is light (req 66)."""
     r = settings["ramp"]
@@ -81,3 +83,35 @@ def diff_plan_vs_done(plan, done_groups):
     planned = [it["group"] for w in plan["windows"] for s in w["sessions"] for it in s]
     return {"planned": len(planned), "done": len(set(done_groups) & set(planned)), "missing": [g for g in planned if g not in done_groups],
             "extra": [g for g in done_groups if g not in planned]}
+
+
+# ---- duplicate names (req 152 follow-up, Rio): a name two groups share is a skip, never a guess
+_AR_MARKS = dict.fromkeys(list(range(0x064B, 0x0660)) + [0x0640])      # harakat + tatweel
+
+def name_key(name):
+    """Normalized name for the duplicate check: NFKC (store.clean_name), Arabic diacritics and tatweel removed,
+    whitespace collapsed, casefolded. Two groups whose keys are equal have the same name."""
+    s = store.clean_name(name).translate(_AR_MARKS)
+    return " ".join(s.split()).casefold()
+
+def duplicate_name_exclusions(groups):
+    """Deterministic, before the session runs: the FIRST planned group per normalized name stays and runs normally; the
+    later groups with that same name are skipped. Returns (kept, skipped) with skipped rows
+    {"group_id", "name", "why": "duplicate_name"}.
+
+    Why first-one-wins, and why it was accepted explicitly: the name alone cannot tell two groups with the same name
+    apart, and the group id is not on screen. Keeping all of them would post the same post twice into the same group,
+    because every one of them searches the same name and clicks the same first row. Skipping all of them would drop a
+    post the plan called for. Keeping the first planned group is the only rule that publishes once, and it is exactly
+    "publish in the first one that appears": that group runs, reads the first result row twice, and clicks it."""
+    seen = set()
+    kept, skipped = [], []
+    for g in groups:
+        k = name_key((g or {}).get("name"))
+        if k and k in seen:
+            skipped.append({"group_id": (g or {}).get("group_id"), "name": (g or {}).get("name") or "", "why": "duplicate_name"})
+            continue
+        if k:
+            seen.add(k)
+        kept.append(g)
+    return kept, skipped
