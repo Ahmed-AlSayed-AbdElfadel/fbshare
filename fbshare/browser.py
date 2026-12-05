@@ -2,6 +2,7 @@
 address, Enter. Nothing here types a password and nothing opens a page the caller did not ask for."""
 import random
 import time
+from urllib.parse import urlsplit
 
 from . import capture
 
@@ -10,6 +11,34 @@ class EnvError(Exception):
     def __init__(self, why):
         super().__init__(why)
         self.why = why
+
+
+ALLOWED_HOSTS = ("facebook.com", "fb.com")
+
+
+def host_ok(url):
+    """Exact host, or a real subdomain of it. "evilfacebook.com" and "notfb.com" are NOT facebook.com:
+    a suffix test is not a host test, so the host is parsed, lowercased and stripped of any port."""
+    if not isinstance(url, str) or not url:
+        return False, "url_empty"
+    if any(c in url for c in ("\\", " ", "\t", "\r", "\n")):
+        return False, "url_bad_chars"
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False, "url_unparseable"
+    if (parts.scheme or "").lower() != "https":
+        return False, "url_not_https"
+    netloc = parts.netloc or ""
+    if "@" in netloc:
+        return False, "url_userinfo"
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host:
+        return False, "url_no_host"
+    for allowed in ALLOWED_HOSTS:
+        if host == allowed or host.endswith("." + allowed):
+            return True, ""
+    return False, "url_not_facebook"
 
 
 class Browser:
@@ -47,12 +76,10 @@ class Browser:
         raise EnvError("chrome_window_missing")
 
     def open_url(self, url):
-        """Ctrl+L, type, Enter. The URL must be an https Facebook page or group; anything else is refused."""
-        if not (url or "").lower().startswith("https://"):
-            raise EnvError("url_not_https")
-        host = url.split("/")[2].lower()
-        if not (host.endswith("facebook.com") or host.endswith("fb.com")):
-            raise EnvError("url_not_facebook")
+        """Ctrl+L, type, Enter. Only an https Facebook host is typed into Chrome."""
+        ok, why = host_ok(url)
+        if not ok:
+            raise EnvError(why)
         g = self._pyautogui()
         self.focus()
         g.hotkey("ctrl", "l")

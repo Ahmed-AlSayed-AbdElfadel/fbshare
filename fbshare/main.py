@@ -133,10 +133,26 @@ def _prior_dry_run(root):
         return 0
 
 
+def _live_gate(root, order_path, models_ok):
+    """Check the order, the prior dry run and the vision model, and only then burn the order.
+    The order is still single-use and is spent before the first click; a failed model check must not spend it."""
+    try:
+        order = orderfile.check(root, order_path)
+    except guards.Refuse as e:
+        return None, e.why
+    if _prior_dry_run(root) == 0:
+        return None, "dry_run_required"
+    if not models_ok:
+        return None, "vision_model_unavailable"
+    orderfile.consume(root, order)
+    return order, ""
+
+
 def cmd_run(args):
     root = root_dir()
     cfg = _load(root)
     mode = "live" if args.live else "dry"
+    chk = None
     try:
         guards.forbid_autostart(root)
     except guards.Refuse as e:
@@ -147,15 +163,16 @@ def cmd_run(args):
         if not args.order:
             say("REFUSED: --live needs --order live_order.json (one signed, single-use order)")
             return 2
-        try:
-            order = orderfile.check(root, args.order)
-        except guards.Refuse as e:
-            say("REFUSED: " + e.why)
+        from . import gemini as _gemini
+        chk = _gemini.check_models(cfg)                     # read-only, before the order is spent
+        order, why = _live_gate(root, args.order, chk["ok"])
+        if order is None:
+            say("REFUSED: " + why)
+            if not chk["ok"]:
+                for r in chk["rows"]:
+                    say("  " + r["model"] + ": " + (r["reply"] or r["error"]))
+                say("  check with: py -m fbshare.main models-check")
             return 2
-        if _prior_dry_run(root) == 0:
-            say("REFUSED: run a dry window first (py -m fbshare.main run)")
-            return 2
-        orderfile.consume(root, order)
         say("live order %s accepted for %s, expires %s" % (order["id"], order["run_for"], time.strftime("%H:%M", time.localtime(order["exp"]))))
     else:
         say("DRY RUN: every step is done except Post. Nothing is published.")
@@ -173,7 +190,8 @@ def cmd_run(args):
     def on_event(row):
         logf.add("event", **row)
 
-    chk = gemini.check_models(cfg)
+    if chk is None:
+        chk = gemini.check_models(cfg)
     logf.add("models_check", ok=chk["ok"], rows=chk["rows"], error=chk["error"])
     if not chk["ok"]:
         say("REFUSED: the vision model does not answer with this key. Check with: py -m fbshare.main models-check")
@@ -192,7 +210,7 @@ def cmd_run(args):
         say("no groups to work on. import groups first: py -m fbshare.main groups groups.csv")
         return 1
     say("%d groups this session" % len(groups))
-    summary = machine.run_session(d, st, groups, mode, os.path.basename(log_path))
+    summary = machine.run_session(d, st, groups, mode, os.path.basename(log_path), resume=driver.load_resume(root))
     chat = status.AppendLog(os.path.join(os.path.dirname(log_path), "gemini_chat-%s.jsonl" % os.path.basename(log_path)))
     for row in vision.log:
         chat.add("vision", **row)
@@ -286,7 +304,7 @@ def cmd_dry_windows(args):
         if not groups:
             return {"ok": 0, "failed": 0, "aborted": "no_groups", "run_id": run_id}
         before = len(vision.log)
-        summary = machine.run_session(d, st, groups, "dry", run_id)
+        summary = machine.run_session(d, st, groups, "dry", run_id, resume=driver.load_resume(root))
         chat = status.AppendLog(os.path.join(folder, "gemini_chat.jsonl"))
         for row in vision.log[before:]:
             chat.add("vision", **row)

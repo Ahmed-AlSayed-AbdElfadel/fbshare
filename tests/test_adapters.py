@@ -120,7 +120,7 @@ def make_driver(mode, order=None, reply=None, text="G1"):
     m = Mouse(); dr = driver.Driver(d, cfg, mode, order=order, vision=Vision(fake, cfg), screen=Scr(im), mouse=m, run_id="t", sleep=lambda s: None)
     return dr, m, calls, d
 
-G = {"group_id": "1000000", "name": "G1", "url": "https://www.facebook.com/groups/1000000"}
+G = {"group_id": "1000000", "name": "G1", "page": "mybag", "url": "https://www.facebook.com/groups/1000000"}
 class TDriver(unittest.TestCase):
     def test_dry_full_run_no_post_7_20(self):
         dr, m, calls, d = make_driver("dry"); r = machine.run_group(dr, G, "dry")

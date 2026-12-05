@@ -238,5 +238,117 @@ class TConfigMerge(unittest.TestCase):
         self.assertEqual(M._load(root)["chrome_profile_dir"], "my_profile")
 
 
+
+
+# ------------------------------------------------------------------ the five fixes of review copy 5
+SEED2 = bytes(range(32)); PUB2 = __import__("fbshare.signing", fromlist=["x"]).public_key(SEED2).hex()
+
+def _cal_shot(w=400, h=300, shade=230, mark=False):
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (w, h), (shade, shade, shade)); d = ImageDraw.Draw(im)
+    d.rectangle((50, 50, 150, 100), fill=(30, 90, 200) if not mark else (250, 210, 0))
+    for x in range(60, 140, 10): d.rectangle((x, 60, x + 4, 90), fill=(255, 255, 255))
+    d.rectangle((200, 200, 300, 250), fill=(200, 40, 40))
+    for x in range(210, 290, 10): d.rectangle((x, 210, x + 4, 240), fill=(255, 255, 255))
+    return im
+
+def _driver(mode="dry", captions=None, order=None, unstable=False, reply=None):
+    from fbshare import appsettings, anchors, driver as D
+    from fbshare.vision import Vision
+    root = tempfile.mkdtemp(); im = _cal_shot(); alt = _cal_shot(mark=True)
+    cal = anchors.empty({"w": 400, "h": 300})
+    for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
+    anchors.save(os.path.join(root, "calibration.json"), cal)
+    cfg = dict(appsettings.DEFAULTS); cfg["captions"] = captions if captions is not None else {"mybag": ["hello"]}
+    state = {"n": 0}
+    class S:
+        def grab(s):
+            state["n"] += 1
+            return (alt if state["n"] % 2 else im).copy() if unstable else im.copy()
+        def window_rect(s, t=None): return None
+    class M:
+        def __init__(s): s.typed = []; s.clicks = []
+        def click_box(s, box, rng, sleep): s.clicks.append(box); return (100, 75)
+        def click_at(s, x, y, rng, sleep): s.clicks.append((x, y)); return (x, y)
+        def type_text(s, t): s.typed.append(t)
+        def in_corner(s): return False
+    fake = reply or (lambda m, s, a, t, to: json.dumps({"element": "G1", "x": 100, "y": 75, "confidence": 0.9, "match": True}))
+    m = M()
+    d = D.Driver(root, cfg, mode, order=order, vision=Vision(fake, cfg), screen=S(), mouse=m, run_id="t", sleep=lambda s: None)
+    return d, m, root
+
+class TFixes(unittest.TestCase):
+    def test_fix1_caption_missing_for_that_page_stops_152x(self):
+        from fbshare import machine
+        d, m, root = _driver(captions={"mybag": ["hello"]})
+        g = {"group_id": "1", "name": "G1", "page": "khatwa", "url": "https://www.facebook.com/groups/1"}
+        with self.assertRaises(machine.GroupStop) as c: machine.run_group(d, g, "dry")
+        self.assertEqual(c.exception.why, "caption_missing:khatwa")
+        self.assertNotIn("hello", m.typed)                 # no fallback to the My Bag caption
+        self.assertEqual(m.typed, ["G1"])                  # only the group name was typed, nothing else
+    def test_fix1_caption_of_its_own_page_is_typed(self):
+        from fbshare import machine
+        d, m, root = _driver(captions={"mybag": ["hello"], "khatwa": ["other brand"]})
+        machine.run_group(d, {"group_id": "1", "name": "G1", "page": "khatwa", "url": "https://www.facebook.com/groups/1"}, "dry")
+        self.assertEqual(m.typed, ["G1", "other brand"])
+    def test_fix1_group_without_page_refused(self):
+        d, m, root = _driver()
+        with self.assertRaises(Exception): d.caption_for({"group_id": "1", "name": "G1"})
+    def test_fix2_model_down_does_not_burn_the_order(self):
+        import fbshare.signing as signing
+        from fbshare import orderfile, main as M, store as SM
+        root = tempfile.mkdtemp()
+        open(os.path.join(root, "update_key.pub"), "w").write(PUB2)
+        st = SM.Store(os.path.join(root, "fbshare.sqlite"))
+        st.import_rows("mybag", [{"group_id": "1000000", "name": "g", "url": "https://www.facebook.com/groups/1000000"}], ("mybag",))
+        st.record("1000000", "dry_ok", None, "", None, "r0", "dry")
+        import time as _t
+        body = orderfile.make_body(5, now=_t.time())
+        sig = signing.sign(SEED2, orderfile.canon(body)).hex()
+        p = os.path.join(root, "o.json"); json.dump({"alg": "ed25519", "body": body, "sig": sig}, open(p, "w"))
+        order, why = M._live_gate(root, p, models_ok=False)
+        self.assertIsNone(order); self.assertEqual(why, "vision_model_unavailable")
+        self.assertEqual(orderfile.check(root, p)["id"], 5)          # still unspent
+        order, why = M._live_gate(root, p, models_ok=True)
+        self.assertIsNotNone(order); self.assertEqual(why, "")
+        order2, why2 = M._live_gate(root, p, models_ok=True)
+        self.assertIsNone(order2); self.assertEqual(why2, "order_replayed")
+    def test_fix3_resume_skips_steps_already_done(self):
+        from fbshare import machine
+        from fbshare.store import Store
+        st = Store(); st.import_rows("mybag", [{"group_id": "1000000", "name": "g", "url": "https://www.facebook.com/groups/1000000"}], ("mybag",))
+        calls = []
+        class E:
+            def wait_loaded(s): return None
+            def do(s, step, g):
+                calls.append(step)
+                return {"result": "posted"} if step == "verify_result" else {"name_matches": True}
+            def checkpoint(s, state): pass
+            def sleep(s, x): pass
+            def log(s, *a): pass
+            def close_popup(s): pass
+            def shot(s, g): return None
+            def alert(s, m): pass
+        gs = [{"group_id": "1000000"}]
+        machine.run_session(E(), st, gs, "dry", "r1", resume={"1000000": {"group": "1000000", "done": ["open_page", "open_post", "share_button"], "retries": {}}})
+        self.assertEqual(calls[0], "share_dialog")
+        self.assertNotIn("open_page", calls)
+    def test_fix4_unstable_screen_stops_the_group(self):
+        from fbshare import machine
+        d, m, root = _driver(unstable=True)
+        with self.assertRaises(machine.GroupStop) as c:
+            machine.run_group(d, {"group_id": "1", "name": "G1", "page": "mybag", "url": "https://www.facebook.com/groups/1"}, "dry")
+        self.assertEqual(c.exception.why, "screen_not_stable")
+    def test_fix5_url_gate_refuses_lookalikes(self):
+        from fbshare.browser import host_ok
+        for bad in ("https://evilfacebook.com/x", "https://notfb.com/x", "https://facebook.com.evil.com/x",
+                    "https://evilfacebook.com:8443/x", "https://notfb.com:8443/x", "https://facebook.com@evil.com/x",
+                    "http://www.facebook.com/x", "https://evil.com/?facebook.com", ""):
+            self.assertFalse(host_ok(bad)[0], bad)
+        for good in ("https://www.facebook.com/groups/1000000", "https://m.facebook.com/groups/1", "https://fb.com/x",
+                     "https://facebook.com/groups/1", "https://www.facebook.com:443/groups/9"):
+            self.assertTrue(host_ok(good)[0], good)
+
+
 if __name__ == "__main__":
     unittest.main()

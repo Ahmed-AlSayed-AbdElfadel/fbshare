@@ -1,9 +1,9 @@
-# Requests table (157) - fbshare 4.0.0
+# Requests table (157) - fbshare 4.0.0, review copy 5
 
 Laptop-proven: 0 of 157. Nothing has run on the real laptop or real Facebook yet.
 Totals: 93 simulator-only, 25 code only, 39 open.
-Simulator-only means a local test proves the logic, not the real screen. Real-UI requests stay unproven until the dry windows produce logs, shots and Gemini JSON.
-Numbers are read from test names and from `req N` comments, so a row is a claim about a named test, not a judgement.
+Simulator-only means a local test proves the logic, not the real screen.
+Numbers are read from test names and `req N` comments, so a row names its evidence.
 
 | # | Status | Evidence (test or file) |
 |---|---|---|
@@ -97,7 +97,7 @@ Numbers are read from test names and from `req N` comments, so a row is a claim 
 | 88 | Simulator-only (test) | test_planner_behavior.py::test_compare_10_windows_88_89 |
 | 89 | Simulator-only (test) | test_planner_behavior.py::test_compare_10_windows_88_89 |
 | 90 | Simulator-only (test) | test_planner_behavior.py::test_disclaimer_90 |
-| 91 | Code only, no test | machine.py |
+| 91 | Code only, no test | browser.py, machine.py |
 | 92 | Open |  |
 | 93 | Simulator-only (test) | test_machine_status.py::test_name_mismatch_stops_93 |
 | 94 | Simulator-only (test) | test_machine_status.py::test_live_posts_and_verifies_94 |
@@ -107,7 +107,7 @@ Numbers are read from test names and from `req N` comments, so a row is a claim 
 | 98 | Open |  |
 | 99 | Open |  |
 | 100 | Simulator-only (test) | test_machine_status.py::test_popup_closed_without_action_100 |
-| 101 | Code only, no test | machine.py |
+| 101 | Code only, no test | browser.py, machine.py |
 | 102 | Simulator-only (test) | test_machine_status.py::test_failure_resets_streak_102 |
 | 103 | Simulator-only (test) | test_machine_status.py::test_session_three_failures_stop_103_105 |
 | 104 | Open |  |

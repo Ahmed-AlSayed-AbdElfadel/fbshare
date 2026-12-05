@@ -69,15 +69,41 @@ class Driver:
 
     # ---------------------------------------------------------------- inputs
     def checkpoint(self, state):
-        from .machine import save_checkpoint
-        save_checkpoint(os.path.join(self.root, "logs", "checkpoint-%s.json" % self.run_id), state)
+        """One file for all groups, so a crash can be resumed by the next run (req 147)."""
+        from .machine import save_checkpoint, load_checkpoint
+        path = os.path.join(self.root, "logs", "checkpoints.json")
+        allcp = load_checkpoint(path) or {}
+        allcp[str(state.get("group") or "")] = state
+        save_checkpoint(path, allcp)
+
+    def clear_checkpoint(self, gid):
+        from .machine import save_checkpoint, load_checkpoint
+        path = os.path.join(self.root, "logs", "checkpoints.json")
+        allcp = load_checkpoint(path) or {}
+        if str(gid) in allcp:
+            del allcp[str(gid)]
+            save_checkpoint(path, allcp)
+
+    def _work_signature(self, img):
+        """Only the calibrated control regions, so a playing video elsewhere cannot count as change (req 155-157)."""
+        cal = self._calibration()
+        parts = []
+        for name in sorted(cal["items"]):
+            box = cal["items"][name]["box"]
+            if anchors.box_ok(box, img.size):
+                parts.append(imagelogic.signature(img.crop(tuple(box))))
+        if not parts:
+            raise guards.Refuse("calibration_empty")
+        return b"|".join(parts)
 
     def wait_loaded(self):
-        """Wait for the window to stop changing: two grabs 1-2 s apart with the same work-area signature (req 155-157)."""
+        """True when the controls stop changing. False means the screen never settled; the caller stops the group."""
         prev = None
         for _ in range(3):
-            img = self.screen.grab()
-            sig = imagelogic.signature(img.crop((0, 0, img.size[0], img.size[1])))
+            try:
+                sig = self._work_signature(self.screen.grab())
+            except anchors.AnchorError as e:
+                raise guards.Refuse(e.why)
             if prev is not None and imagelogic.sig_close(prev, sig):
                 return True
             prev = sig
@@ -185,18 +211,31 @@ class Driver:
             self.log("next", "not_calibrated_skipped", group=gid_of(group))
         return {"name_matches": True}
 
-    def _step_preview(self, group):
-        self._click_item("caption_box", group, "preview")
-        cap = self.cfg.get("captions") if isinstance(self.cfg, dict) else None
-        text = ""
-        if isinstance(cap, dict):
-            v = cap.get("mybag") or cap.get("post")
-            text = v[0] if isinstance(v, list) and v else (v if isinstance(v, str) else "")
-        if self.mode == "live" and (not text or "TELEGRAM_LINK_HERE" in text):
+    def caption_for(self, group):
+        """The caption of THIS group's page, and nothing else. A page without a caption stops the group:
+        falling back to another page's caption would publish the wrong brand's text."""
+        page = (group.get("page") or "").strip()
+        if not page:
+            raise guards.Refuse("group_page_unknown")
+        caps = self.cfg.get("captions") if isinstance(self.cfg, dict) else None
+        if not isinstance(caps, dict) or not caps:
+            raise guards.Refuse("no_captions_configured")
+        v = caps.get(page)
+        if isinstance(v, list):
+            v = v[0] if v else ""
+        text = v.strip() if isinstance(v, str) else ""
+        if not text:
+            raise guards.Refuse("caption_missing:" + page)
+        if self.mode == "live" and ("TELEGRAM_LINK_HERE" in text or "<" in text):
             raise guards.Refuse("caption_placeholder")
+        return text
+
+    def _step_preview(self, group):
+        text = self.caption_for(group)          # refused before the click, never after
+        self._click_item("caption_box", group, "preview")
         if text and hasattr(self.mouse, "type_text"):
             self.mouse.type_text(text)
-        self.log("preview", "caption_typed", group=gid_of(group), chars=len(text))
+        self.log("preview", "caption_typed", group=gid_of(group), page=group.get("page"), chars=len(text))
         return {}
 
     def _step_post_click(self, group):
@@ -256,6 +295,13 @@ class Driver:
         d = self.vision.ask(img, crop, what, take_snapshot=self.screen.grab)
         self.vision_calls += 1
         return d.get("element") or ""
+
+
+def load_resume(root):
+    """Saved per-group state from a crashed run, keyed by group id (req 147)."""
+    from .machine import load_checkpoint
+    d = load_checkpoint(os.path.join(root, "logs", "checkpoints.json")) or {}
+    return d if isinstance(d, dict) else {}
 
 
 def gid_of(group):

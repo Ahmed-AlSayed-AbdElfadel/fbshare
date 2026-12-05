@@ -25,7 +25,8 @@ def run_group(env, group, mode, state=None, order=None):
         if step == "post_click" and mode != "live": st["done"].append(step); env.checkpoint(st); env.log(step, "skipped_dry"); continue   # req 7
         tries = 0
         while True:
-            env.wait_loaded()                                                                                               # req 101
+            if env.wait_loaded() is False:                                                                                  # req 101, 155-157
+                raise GroupStop("screen_not_stable", "vision")
             try:
                 out = env.do(step, group)
                 break
@@ -50,15 +51,17 @@ def run_group(env, group, mode, state=None, order=None):
     if mode == "live" and res not in ("posted", "pending", "rejected"): res = "uncertain"                                      # req 96
     return {"result": "dry_ok" if mode != "live" else res, "category": None, "note": "", "state": st}
 
-def run_session(env, store, groups, mode, run_id, max_consecutive=3):
+def run_session(env, store, groups, mode, run_id, max_consecutive=3, resume=None):
     """Req 95, 102, 103, 104, 105: one try per group, 3 failures in a row stop the session."""
     summary = {"ok": 0, "pending": 0, "failed": 0, "uncertain": 0, "rejected": 0, "aborted": None}; fails = 0
     for g in groups:
         if not store.targetable(g["group_id"]): env.log("skip", f"not_targetable:{g['group_id']}"); continue
         store.touch(g["group_id"])
         try:
-            r = run_group(env, g, mode)
+            r = run_group(env, g, mode, state=(resume or {}).get(g["group_id"]))      # req 147, 148
             store.record(g["group_id"], r["result"], None, "", env.shot(g), run_id, mode)
+            if hasattr(env, "clear_checkpoint"):
+                env.clear_checkpoint(g["group_id"])                     # a finished group is not resumed tomorrow
             fails = 0
             summary["ok" if r["result"] in ("dry_ok", "posted") else r["result"] if r["result"] in summary else "uncertain"] += 1
         except GroupStop as e:
