@@ -213,5 +213,30 @@ class TBrowserAndNext(unittest.TestCase):
         self.assertEqual(len(clicks), 1)
 
 
+
+
+class TConfigMerge(unittest.TestCase):
+    def test_captions_and_update_come_from_config_json(self):
+        from fbshare import main as M
+        root = tempfile.mkdtemp()
+        json.dump({"captions": {"mybag": ["hello"]}, "update": {"repo": "a/b", "branch": "clean-start"}},
+                  open(os.path.join(root, "config.json"), "w"))
+        cfg = M._load(root)
+        self.assertEqual(cfg["captions"]["mybag"], ["hello"]); self.assertEqual(cfg["update"]["branch"], "clean-start")
+    def test_config_json_cannot_loosen_a_guard(self):
+        from fbshare import main as M
+        root = tempfile.mkdtemp()
+        json.dump({"confidence_min": 0.1, "mode_default": "live", "autostart_live_flag_allowed": True},
+                  open(os.path.join(root, "config.json"), "w"))
+        cfg = M._load(root)
+        self.assertEqual(cfg["confidence_min"], 0.7); self.assertEqual(cfg["mode_default"], "dry")
+        self.assertFalse(cfg["autostart_live_flag_allowed"])
+    def test_chrome_profile_dir_may_come_from_config(self):
+        from fbshare import main as M
+        root = tempfile.mkdtemp()
+        json.dump({"chrome_profile_dir": "my_profile"}, open(os.path.join(root, "config.json"), "w"))
+        self.assertEqual(M._load(root)["chrome_profile_dir"], "my_profile")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,8 +20,31 @@ def say(msg=""):
     print(msg, flush=True)
 
 
+LOCAL_ONLY = ("telegram_chat_id", "chrome_profile_dir", "chrome_language")   # safe to set from config.json
+NOT_FROM_CONFIG = ("mode_default", "confidence_min", "vision_call_timeout_s", "autostart_live_flag_allowed")
+
+
 def _load(root):
+    """The clamped settings, plus the parts of config.json that are not tunable numbers (captions, update channel,
+    telegram chat id). A number that a guard depends on can never come from config.json: only settings.json may set it,
+    and only within its hard clamp."""
     cfg = appsettings.load(root)
+    p = os.path.join(root, "config.json")
+    if os.path.exists(p):
+        try:
+            local = json.load(open(p, encoding="utf-8"))
+        except (OSError, ValueError):
+            local = {}
+            cfg["_notes"] = cfg.get("_notes", []) + ["config.json unreadable"]
+        if isinstance(local, dict):
+            for k, v in local.items():
+                if k in NOT_FROM_CONFIG:
+                    cfg["_notes"] = cfg.get("_notes", []) + ["config.json may not set " + k]
+                    continue
+                if k in appsettings.DEFAULTS and k not in LOCAL_ONLY:
+                    cfg["_notes"] = cfg.get("_notes", []) + ["config.json may not set " + k + " (use settings.json)"]
+                    continue
+                cfg[k] = v
     return cfg
 
 
