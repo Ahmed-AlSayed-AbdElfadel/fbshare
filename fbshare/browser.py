@@ -1,0 +1,65 @@
+"""Browser navigation without clicking Chrome's own UI (req 91, 101): focus the Chrome window, then Ctrl+L, type the
+address, Enter. Nothing here types a password and nothing opens a page the caller did not ask for."""
+import random
+import time
+
+from . import capture
+
+
+class EnvError(Exception):
+    def __init__(self, why):
+        super().__init__(why)
+        self.why = why
+
+
+class Browser:
+    def __init__(self, mouse=None, screen=None, sleep=time.sleep, rng=None, log=None, window_part="facebook"):
+        self.mouse = mouse
+        self.screen = screen or capture
+        self.sleep = sleep
+        self.rng = rng or random.Random()
+        self.log = log or (lambda *a, **k: None)
+        self.window_part = window_part
+
+    def _pyautogui(self):
+        try:
+            import pyautogui
+        except ImportError:
+            raise EnvError("pyautogui_missing")
+        return pyautogui
+
+    def focus(self):
+        """Bring the Chrome window forward by title. Refuses when there is no such window (req 101)."""
+        try:
+            import pygetwindow as gw
+        except ImportError:
+            raise EnvError("pygetwindow_missing")
+        for w in gw.getAllWindows():
+            if self.window_part.lower() in (w.title or "").lower() and w.width > 400:
+                try:
+                    if w.isMinimized:
+                        w.restore()
+                    w.activate()
+                except Exception:
+                    raise EnvError("chrome_focus_failed")
+                self.sleep(self.rng.uniform(0.4, 0.9))
+                return True
+        raise EnvError("chrome_window_missing")
+
+    def open_url(self, url):
+        """Ctrl+L, type, Enter. The URL must be an https Facebook page or group; anything else is refused."""
+        if not (url or "").lower().startswith("https://"):
+            raise EnvError("url_not_https")
+        host = url.split("/")[2].lower()
+        if not (host.endswith("facebook.com") or host.endswith("fb.com")):
+            raise EnvError("url_not_facebook")
+        g = self._pyautogui()
+        self.focus()
+        g.hotkey("ctrl", "l")
+        self.sleep(self.rng.uniform(0.2, 0.5))
+        g.hotkey("ctrl", "a")
+        g.write(url, interval=self.rng.uniform(0.01, 0.03))
+        self.sleep(self.rng.uniform(0.2, 0.5))
+        g.press("enter")
+        self.log("navigate", url)
+        return url

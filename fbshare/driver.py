@@ -179,6 +179,10 @@ class Driver:
         b = self._read_text(img2, chip_box, "the selected group chip")
         guards.chip_guard(a, (group.get("name") or ""), want, b)
         self.log("confirm_group", want, group=gid_of(group), chip=a)
+        if "next_button" in cal["items"]:
+            self._click_item("next_button", group, "next")      # chip verified, now go to the preview screen
+        else:
+            self.log("next", "not_calibrated_skipped", group=gid_of(group))
         return {"name_matches": True}
 
     def _step_preview(self, group):

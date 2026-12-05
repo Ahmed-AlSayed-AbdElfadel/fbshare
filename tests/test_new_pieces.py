@@ -166,5 +166,52 @@ class TCalibrateAndPostKind(unittest.TestCase):
         self.assertTrue(kinds); self.assertIn("reel", kinds[0]["note"])
 
 
+
+
+class TBrowserAndNext(unittest.TestCase):
+    def test_open_url_refuses_non_facebook_and_plain_http(self):
+        from fbshare import browser
+        b = browser.Browser()
+        with self.assertRaises(browser.EnvError): b.open_url("http://www.facebook.com/groups/1")
+        with self.assertRaises(browser.EnvError): b.open_url("https://example.com/x")
+    def test_open_url_uses_the_address_bar_not_clicks(self):
+        from fbshare import browser
+        calls = []
+        class G:
+            def hotkey(self, *k): calls.append(("hotkey",) + k)
+            def write(self, t, interval=0): calls.append(("write", t))
+            def press(self, k): calls.append(("press", k))
+        b = browser.Browser(sleep=lambda s: None)
+        b._pyautogui = lambda: G()
+        b.focus = lambda: calls.append(("focus",))
+        b.open_url("https://www.facebook.com/groups/1000000")
+        self.assertIn(("focus",), calls); self.assertIn(("hotkey", "ctrl", "l"), calls)
+        self.assertIn(("press", "enter"), calls)
+        self.assertTrue(any(c[0] == "write" and "groups/1000000" in c[1] for c in calls))
+    def test_next_clicked_after_chip_when_calibrated(self):
+        from fbshare import appsettings, anchors, driver as D
+        from fbshare.vision import Vision
+        from PIL import Image, ImageDraw
+        root = tempfile.mkdtemp(); im = Image.new("RGB", (400, 300), (230, 230, 230)); dr_ = ImageDraw.Draw(im)
+        dr_.rectangle((50, 50, 150, 100), fill=(30, 90, 200))
+        for x in range(60, 140, 10): dr_.rectangle((x, 60, x + 4, 90), fill=(255, 255, 255))
+        cal = anchors.empty({"w": 400, "h": 300})
+        for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
+        anchors.save(os.path.join(root, "calibration.json"), cal)
+        cfg = dict(appsettings.DEFAULTS)
+        fake = lambda m, s, a, t, to: json.dumps({"element": "G1", "x": 100, "y": 75, "confidence": 0.9, "match": True})
+        class S:
+            def grab(s): return im.copy()
+            def window_rect(s, t=None): return None
+        clicks = []
+        class M:
+            def click_box(s, box, rng, sleep): clicks.append(tuple(box)); return (100, 75)
+            def in_corner(s): return False
+        d = D.Driver(root, cfg, "dry", vision=Vision(fake, cfg), screen=S(), mouse=M(), run_id="t", sleep=lambda s: None)
+        d._step_confirm_group({"group_id": "1", "name": "G1"})
+        self.assertTrue(any("next" == e["step"] for e in d.events))
+        self.assertEqual(len(clicks), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

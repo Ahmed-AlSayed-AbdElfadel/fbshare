@@ -158,8 +158,10 @@ def cmd_run(args):
             say("  " + r["model"] + ": " + (r["reply"] or r["error"]))
         return 2
 
+    from . import browser as browsermod, winmouse as mousemod
+    br = browsermod.Browser(mouse=mousemod, screen=capture, rng=rng)
     d = driver.Driver(root, cfg, mode, order=order, vision=vision, store=None, log=on_event,
-                      run_id=os.path.basename(log_path), rng=rng)
+                      run_id=os.path.basename(log_path), rng=rng, browser=br)
     d.log("start", "dry" if mode != "live" else "live", version=pkg_version())
     st = _store(root)
     groups = st.due_groups(limit=args.groups or cfg.get("session_groups", [5, 9])[1])
@@ -253,7 +255,10 @@ def cmd_dry_windows(args):
         run_id = "dry-w%02d" % index
         log_path = os.path.join(folder, "run.jsonl")
         logf = status.AppendLog(log_path)
-        d = driver.Driver(root, cfg, "dry", vision=vision, store=st, log=lambda row: logf.add("event", **row), run_id=run_id)
+        from . import browser as browsermod
+        br = browsermod.Browser(screen=capture, rng=random.Random(), log=lambda *a, **k: logf.add("browser", *a))
+        d = driver.Driver(root, cfg, "dry", vision=vision, store=st, browser=br,
+                          log=lambda row: logf.add("event", **row), run_id=run_id)
         groups = st.due_groups(limit=args.groups)
         if not groups:
             return {"ok": 0, "failed": 0, "aborted": "no_groups", "run_id": run_id}
