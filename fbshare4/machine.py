@@ -1,0 +1,78 @@
+"""One-group share flow as a state machine (req 91-106, 137, 145-148). All side effects go through an injected `env`
+(real mouse/vision on the laptop, a simulator in tests). Dry mode never presses Post (req 7, 20, 21)."""
+import json, os
+from . import guards
+from .vision import VisionStop
+
+STEPS = ("open_page", "open_post", "share_button", "share_dialog", "select_group", "confirm_group", "preview", "post_click", "verify_result")
+MAXRETRY = 2          # req 146
+BACKOFF = (2.0, 6.0)
+
+class Abort(Exception):                       # whole session/run stops (req 23, 24, 103, 143)
+    def __init__(self, why, category): super().__init__(why); self.why, self.category = why, category
+
+class GroupStop(Exception):                   # only this group stops (req 102)
+    def __init__(self, why, category): super().__init__(why); self.why, self.category = why, category
+
+def run_group(env, group, mode, state=None, order=None):
+    """env methods: do(step) -> dict(result) ; wait_loaded() ; checkpoint(state) ; screens(); sleep(s).
+    `state` resumes from a saved checkpoint (req 147). Returns dict(result, category, note)."""
+    st = dict(state or {"group": group["group_id"], "done": [], "retries": {}})
+    seq = list(order or STEPS)
+    if "post_click" in seq and seq.index("post_click") != len(seq) - 2: raise ValueError("post_click must be second to last")
+    for step in seq:
+        if step in st["done"]: continue
+        if step == "post_click" and mode != "live": st["done"].append(step); env.checkpoint(st); env.log(step, "skipped_dry"); continue   # req 7
+        tries = 0
+        while True:
+            env.wait_loaded()                                                                                               # req 101
+            try:
+                out = env.do(step, group)
+                break
+            except (VisionStop, guards.Refuse) as e:
+                why = getattr(e, "why", str(e)); cat = "vision" if isinstance(e, VisionStop) else "navigation"
+                if why in ("anchor_mismatch", "low_confidence", "chip_mismatch_A", "chip_mismatch_B", "chip_unreadable", "vision_limit"):
+                    raise GroupStop(why, cat)                                                                              # req 102, 114, 117, 152
+                if why in ("vision_too_slow", "vision_failing"): raise Abort(why, "vision")                                 # req 120, 154
+                tries += 1
+                if tries > MAXRETRY: raise GroupStop(why, cat)
+                env.sleep(BACKOFF[0] * (3 ** (tries - 1)))                                                                  # increasing gaps, req 146
+            except ConnectionError as e:
+                tries += 1
+                if tries > MAXRETRY: raise Abort("network", "network")
+                env.sleep(BACKOFF[0] * (3 ** (tries - 1)))
+        if out.get("unexpected_popup"): env.close_popup(); env.log(step, "popup_closed_no_action")                         # req 100
+        if out.get("verification") or out.get("restriction"): raise Abort("verification_or_restriction", "session")         # req 23, 24, 143
+        if out.get("session_expired"): raise Abort("session_expired", "session")                                            # req 33
+        if step == "confirm_group" and not out.get("name_matches"): raise GroupStop("group_name_mismatch", "vision")        # req 93
+        st["done"].append(step); st["last"] = out; env.checkpoint(st)                                                         # req 147
+    res = st.get("last", {}).get("result", "dry_ok" if mode != "live" else "uncertain")
+    if mode == "live" and res not in ("posted", "pending", "rejected"): res = "uncertain"                                      # req 96
+    return {"result": "dry_ok" if mode != "live" else res, "category": None, "note": "", "state": st}
+
+def run_session(env, store, groups, mode, run_id, max_consecutive=3):
+    """Req 95, 102, 103, 104, 105: one try per group, 3 failures in a row stop the session."""
+    summary = {"ok": 0, "pending": 0, "failed": 0, "uncertain": 0, "rejected": 0, "aborted": None}; fails = 0
+    for g in groups:
+        if not store.targetable(g["group_id"]): env.log("skip", f"not_targetable:{g['group_id']}"); continue
+        store.touch(g["group_id"])
+        try:
+            r = run_group(env, g, mode)
+            store.record(g["group_id"], r["result"], None, "", env.shot(g), run_id, mode)
+            fails = 0
+            summary["ok" if r["result"] in ("dry_ok", "posted") else r["result"] if r["result"] in summary else "uncertain"] += 1
+        except GroupStop as e:
+            store.record(g["group_id"], "failed", e.category, e.why, env.shot(g), run_id, mode); summary["failed"] += 1; fails += 1
+            if fails >= max_consecutive: summary["aborted"] = "three_failures"; env.alert("session_stopped:three_failures"); break    # req 103
+        except Abort as e:
+            store.record(g["group_id"], "failed", e.category, e.why, env.shot(g), run_id, mode); summary["failed"] += 1; summary["aborted"] = e.why
+            env.alert("session_aborted:" + e.why); break                                                                          # req 23, 135, 143
+    env.log("summary", json.dumps(summary)); return summary
+
+def save_checkpoint(path, state):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(state, f); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, path)
+def load_checkpoint(path):
+    try: return json.load(open(path, encoding="utf-8"))
+    except (FileNotFoundError, ValueError): return None

@@ -1,0 +1,72 @@
+"""Pure decision guards (no I/O). Req 20,21,114,151,152,153,154,155,157. Never loosen: only tighten."""
+import json, os, re
+
+CONF_MIN = 0.7
+VISION_TIMEOUT_S = 40.0
+
+class Refuse(Exception):
+    def __init__(self, why): super().__init__(why); self.why = why
+
+def conf_gate(conf, retried):
+    """Req 151/114: <0.7 -> one retake, then stop that group. Returns 'ok'|'retake'|'stop'."""
+    try: c = float(conf)
+    except (TypeError, ValueError): c = -1.0
+    if c != c or c >= 1.0000001: c = -1.0 if c != c else c
+    if c >= CONF_MIN: return "ok"
+    return "stop" if retried else "retake"
+
+def post_click_allowed(conf, live_order):
+    """Req 151: no Post click under 0.7; req 20: live only with a one-run explicit order."""
+    if live_order is None: return False
+    try: return float(conf) >= CONF_MIN
+    except (TypeError, ValueError): return False
+
+def norm(s):
+    return " ".join((s or "").casefold().split())
+
+def chip_guard(chip_text, search_text, target_name, chip_from_vision_text):
+    """Req 152: two independent checks on the SELECTED chip, never the search box.
+    Guard A: the chip text read in the chip region equals the target.
+    Guard B: a second, separate read (other crop/model call) of the chip equals the target.
+    Search text is passed only to prove we did NOT rely on it: if chip text == search text but != target, refuse."""
+    t = norm(target_name)
+    a, b = norm(chip_text), norm(chip_from_vision_text)
+    if not a or not b: raise Refuse("chip_unreadable")
+    if a != t: raise Refuse("chip_mismatch_A")
+    if b != t: raise Refuse("chip_mismatch_B")
+    return True
+
+def stable(region_a, region_b):
+    """Req 155/156: compare ONLY the work-area signature (share dialog + target); video areas are excluded by the caller.
+    Inputs are hashes (or any equal-comparable signature) of the work-area crop in two shots 1-2 s apart."""
+    return region_a is not None and region_a == region_b
+
+def stability_decision(sig1, sig2, requeried):
+    """Req 157: one retake max, then 'uncertain' and skip the group for the day."""
+    if stable(sig1, sig2): return "ask"
+    return "uncertain_skip" if requeried else "retake"
+
+def vision_call_ok(elapsed_s, slow_count):
+    """Req 154: a call over 40 s is a failure; repeated slowness stops the session. Returns (ok, stop_session)."""
+    ok = elapsed_s <= VISION_TIMEOUT_S
+    return ok, (not ok and slow_count + 1 >= 2)
+
+BAD_FILE = "autostart_live.flag"
+def forbid_autostart(root):
+    """Req 21/153: refuse to run if the flag exists, and never create it."""
+    if os.path.exists(os.path.join(root, BAD_FILE)):
+        raise Refuse("autostart_live.flag exists")
+
+SECRET_RE = re.compile(r"(AIza[0-9A-Za-z_\-]{20,}|\b\d{8,10}:[A-Za-z0-9_\-]{30,}\b|[A-Fa-f0-9]{64})")
+def scrub(text):
+    """Req 17: no key/token in logs or reports."""
+    return SECRET_RE.sub("[REDACTED]", text or "")
+
+def validate_order(order, now, last_id, used_ids):
+    """Req 20/153: a live order is signed (verified elsewhere), single-use, has an expiry, names one run. Dry is default."""
+    if not isinstance(order, dict): raise Refuse("order_malformed")
+    for k in ("id", "exp", "kind", "run_for"):
+        if k not in order: raise Refuse("order_missing_" + k)
+    if order["id"] in used_ids or order["id"] <= last_id: raise Refuse("order_replayed")
+    if now > order["exp"]: raise Refuse("order_expired")
+    return order["kind"] == "live"
