@@ -36,47 +36,7 @@
   "sig": "ab948aa6435324f84b6eaa811864cc254964f395428a1b21ea73e9e06a9fe180e7857d67ee0df72caa8e40faa028bd5dd740fafeaef8ba6192e58223a341790e"
  },
  {
-  "cmd": "{\"args\":{},\"exp\":1796443293,\"id\":21,\"kind\":\"status\",\"timeout\":60}",
-  "sig": "f036d024842a4f7ab8e2bf7c8d43f30e1d7ba7be46ce78129095321572e53534b5b39f3502659a20c01a4164b665eb72f9f00a334b0bf4703e6ae64d9ee8900c"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'fbshare' } | ForEach-Object { 'pid',$_.ProcessId,$_.CommandLine.Substring(0,[Math]::Min(120,$_.CommandLine.Length)) -join ' ' }; (Get-Date).ToString('HH:mm:ss')\"},\"exp\":1796443294,\"id\":22,\"kind\":\"ps\",\"timeout\":90}",
-  "sig": "75150a38417c9dd9e6b5091e404cb436942b08ae2f12fc45deb563fdc2c216659586c44a06ae4910d79687f45135cfcc1ba05b446b61021af13734d808494202"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"$f='logs\\\\log-2026-12-03.jsonl'; 'lines', (Get-Content $f).Count -join ' '; 'share lines', (Select-String -Path $f -Pattern 'share').Count -join ' '; 'share+dry_run lines', (Select-String -Path $f -Pattern 'share' | Where-Object { $_.Line -match 'dry_run' }).Count -join ' '; 'run_stopped lines', (Select-String -Path $f -Pattern 'run_stopped').Count -join ' '\"},\"exp\":1796443294,\"id\":23,\"kind\":\"ps\",\"timeout\":90}",
-  "sig": "7262803c65f55d33e1fa5f36f0eb7dd424dc19d4ebe6ee013dc8efd37ca61299b2401d13bd75bb0a1de7e89f4531e59b0415f5d524b16cca7418ab0e65e8200c"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'share|run_stopped|pause|stop' | Select-Object -Last 25 | ForEach-Object { $l=$_.Line; if($l.Length -gt 330){$l.Substring(0,330)}else{$l} }\"},\"exp\":1796443294,\"id\":24,\"kind\":\"ps\",\"timeout\":90}",
-  "sig": "e06aff5e1ab38bc45fad2d4746a170efd0637569e883df5a158463f426715f821026dac8ffba1095bbf13d0c6f8080f818a5bd72b93bada2d6503abb94ca340c"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem -Recurse -Directory -Filter 'dryrun_shots' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName; Get-ChildItem $_.FullName -Recurse -File | Select-Object -First 80 | ForEach-Object { $_.FullName.Substring($_.FullName.Length-[Math]::Min(100,$_.FullName.Length)), $_.Length, $_.LastWriteTime.ToString('HH:mm:ss') -join ' ' } }\"},\"exp\":1796443294,\"id\":25,\"kind\":\"ps\",\"timeout\":90}",
-  "sig": "8fbdbd7e6a2faf39b14660a7902433c534121a7cdb98832f60a8dfa986d91ec14c513ac1c96c77db9cefd896681c2560699b7d5b642abc59106fd248092b8d08"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'share_refused' | Select-Object -First 12 | ForEach-Object { $l=$_.Line; if($l.Length -gt 1200){$l.Substring(0,1200)}else{$l} }; 'count share_refused', (Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'share_refused').Count -join ' '\"},\"exp\":1796446819,\"id\":26,\"kind\":\"ps\",\"timeout\":100}",
-  "sig": "668d4d4875f5aad2e4342f9aef7b1f7e073042601602f5bda7827420d4a17152a0ae7ab14df9fcce7700cf7dd6a6bace51c41e2b44a270e32f04ba90ae965f0d"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"Select-String -Path 'logs\\\\log-2026-12-03.jsonl' -Pattern 'run_stopped' | ForEach-Object { $l=$_.Line; if($l.Length -gt 700){$l.Substring(0,700)}else{$l} }\"},\"exp\":1796446819,\"id\":27,\"kind\":\"ps\",\"timeout\":100}",
-  "sig": "043625d72f189c42c061b524bc37503040255aa14976e1e0e32e2f320ea18a4f8b4a24f23ebd85e90236aa286cc0826170c2e96fee759543542602f1f6772f01"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"Get-Content 'logs\\\\log-2026-12-03.jsonl' | ForEach-Object { try { $o=$_ | ConvertFrom-Json; if($o.event){$o.event}elseif($o.ev){$o.ev}elseif($o.kind){$o.kind}elseif($o.type){$o.type}else{'(no event field)'} } catch { '(unparsable)' } } | Group-Object | Sort-Object Count -Descending | ForEach-Object { $_.Count, $_.Name -join ' ' }\"},\"exp\":1796446819,\"id\":28,\"kind\":\"ps\",\"timeout\":100}",
-  "sig": "94ac349090c775c4706ff4dc43515fb9f02f23ad9680f160950c9a546f7d1bbff469e49ce091e1e8023a144f847b7dcbddf7e0780a0a3a15e84c9ac13af5660f"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"$s=[datetime]'2026-12-03'; Get-ChildItem -Recurse -File -Include *.png,*.jpg,*.jpeg,*.gif,*.webp,*.mp4 -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $s -and $_.FullName -notmatch 'site-packages|\\\\\\\\.git\\\\\\\\' } | Group-Object DirectoryName | ForEach-Object { $n=($_.Group | Sort-Object LastWriteTime | Select-Object -Last 1); $_.Count, $_.Name, 'newest', $n.Name, $n.LastWriteTime.ToString('MM-dd HH:mm:ss') -join ' ' }; 'cwd', (Get-Location).Path -join ' '; Get-ChildItem -Directory | ForEach-Object { $_.Name } | Select-Object -First 40\"},\"exp\":1796446819,\"id\":29,\"kind\":\"ps\",\"timeout\":100}",
-  "sig": "5ef90028fc93ad6f3b9655f88ed40e97610cd09144f9e599dc7243ce77da44ebf8769716a67a6566271e1458fbaae8c231b515f3b6f00565e878c59d94b8c90b"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem logs -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 15 | ForEach-Object { $_.FullName.Substring([Math]::Max(0,$_.FullName.Length-70)), $_.Length, $_.LastWriteTime.ToString('MM-dd HH:mm:ss') -join ' ' }; 'telegram error lines:'; Get-ChildItem logs -Recurse -File -Include *.log,*.txt,*.jsonl | Sort-Object LastWriteTime -Descending | Select-Object -First 6 | ForEach-Object { $f=$_.FullName; Select-String -Path $f -Pattern 'telegram|Forbidden|chat not found|sendMessage|HTTP 4|say failed|post failed' | Select-Object -Last 6 | ForEach-Object { $l=($_.Line -replace 'bot\\\\d+:[A-Za-z0-9_-]+','bot<redacted>'); (Split-Path $f -Leaf) + ': ' + $(if($l.Length -gt 300){$l.Substring(0,300)}else{$l}) } }\"},\"exp\":1796446819,\"id\":30,\"kind\":\"ps\",\"timeout\":100}",
-  "sig": "1ce7735e2a190028347ccb0a4a19602d46854e0b669093da33d8efad8124dd3a9112144380fdc5746065be7300bfd649b8e91c984a9044224557b60224ab5e00"
- },
- {
-  "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem -File | Select-Object -First 40 | ForEach-Object { $_.Name, $_.Length -join ' ' }; foreach($n in 'config.json','fbshare_config.json'){ if(Test-Path $n){ $c=Get-Content $n -Raw | ConvertFrom-Json; $n+': pages='+($c.pages -join ','); 'page_names='+(($c.page_names | ConvertTo-Json -Compress)); 'post_urls keys='+(($c.post_urls.PSObject.Properties.Name) -join ',') } }; Select-String -Path *.json,fbshare\\\\*.py -Pattern 'dry_run_groups' | Select-Object -First 4 | ForEach-Object { $_.Path.Split('\\\\')[-1] + ':' + $_.LineNumber + ': ' + $_.Line.Trim().Substring(0,[Math]::Min(120,$_.Line.Trim().Length)) }; 'chrome procs', (Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle } | ForEach-Object { $_.MainWindowTitle.Substring(0,[Math]::Min(60,$_.MainWindowTitle.Length)) }) -join ' | '; 'fbshare run pids', ((Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'fbshare.main run' }).ProcessId) -join ' '\"},\"exp\":1796445057,\"id\":31,\"kind\":\"ps\",\"timeout\":60}",
-  "sig": "5912d8f94f3e07264ce1e9b53b6febd3128cf7016bb7bdf05c58cbc6a39202a6056b84cf5cc6457a45e7416df8cd29c63c1cf1a2bcb3c62ecc7b51d0c652b309"
+  "cmd": "{\"args\":{},\"exp\":1796427740,\"id\":31,\"kind\":\"status\",\"timeout\":30}",
+  "sig": "fb386ecb07bfcbd21bc177bfffbd2567448f2e147c7da0545beedd7a726b05bd11828ffb64ed2327f9ad73efc825304e039d09292ade3736ed4a9ebe3fc0110e"
  }
 ]
