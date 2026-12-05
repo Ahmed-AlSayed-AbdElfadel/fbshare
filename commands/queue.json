@@ -1,9 +1,5 @@
 [
  {
-  "cmd": "{\"args\":{},\"exp\":1796314186,\"id\":11,\"kind\":\"status\",\"timeout\":60}",
-  "sig": "2ffe1f92ad762884ba56a21aa8e65404e25b4027cbfaf1f89564b6dab0267426ac0f7edc706ff0ef34715a29bfa83b2391f2a9f0d2ad345f3f0f8aabd656ca09"
- },
- {
   "cmd": "{\"args\":{\"live\":false},\"exp\":1796314186,\"id\":12,\"kind\":\"start\",\"timeout\":120}",
   "sig": "9a6950adfe625f8e6d56897dc61e39f58aa22a2d490d496d4a28a5bea516ed5797d669ca6c84faef86bd86700b80812ec148f3b5c108ab1478d4a04f2490ad01"
  },
@@ -78,5 +74,9 @@
  {
   "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem logs -Recurse -File | Sort-Object LastWriteTime -Descending | Select-Object -First 15 | ForEach-Object { $_.FullName.Substring([Math]::Max(0,$_.FullName.Length-70)), $_.Length, $_.LastWriteTime.ToString('MM-dd HH:mm:ss') -join ' ' }; 'telegram error lines:'; Get-ChildItem logs -Recurse -File -Include *.log,*.txt,*.jsonl | Sort-Object LastWriteTime -Descending | Select-Object -First 6 | ForEach-Object { $f=$_.FullName; Select-String -Path $f -Pattern 'telegram|Forbidden|chat not found|sendMessage|HTTP 4|say failed|post failed' | Select-Object -Last 6 | ForEach-Object { $l=($_.Line -replace 'bot\\\\d+:[A-Za-z0-9_-]+','bot<redacted>'); (Split-Path $f -Leaf) + ': ' + $(if($l.Length -gt 300){$l.Substring(0,300)}else{$l}) } }\"},\"exp\":1796446819,\"id\":30,\"kind\":\"ps\",\"timeout\":100}",
   "sig": "1ce7735e2a190028347ccb0a4a19602d46854e0b669093da33d8efad8124dd3a9112144380fdc5746065be7300bfd649b8e91c984a9044224557b60224ab5e00"
+ },
+ {
+  "cmd": "{\"args\":{\"cmd\":\"Get-ChildItem -File | Select-Object -First 40 | ForEach-Object { $_.Name, $_.Length -join ' ' }; foreach($n in 'config.json','fbshare_config.json'){ if(Test-Path $n){ $c=Get-Content $n -Raw | ConvertFrom-Json; $n+': pages='+($c.pages -join ','); 'page_names='+(($c.page_names | ConvertTo-Json -Compress)); 'post_urls keys='+(($c.post_urls.PSObject.Properties.Name) -join ',') } }; Select-String -Path *.json,fbshare\\\\*.py -Pattern 'dry_run_groups' | Select-Object -First 4 | ForEach-Object { $_.Path.Split('\\\\')[-1] + ':' + $_.LineNumber + ': ' + $_.Line.Trim().Substring(0,[Math]::Min(120,$_.Line.Trim().Length)) }; 'chrome procs', (Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle } | ForEach-Object { $_.MainWindowTitle.Substring(0,[Math]::Min(60,$_.MainWindowTitle.Length)) }) -join ' | '; 'fbshare run pids', ((Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'fbshare.main run' }).ProcessId) -join ' '\"},\"exp\":1796445057,\"id\":31,\"kind\":\"ps\",\"timeout\":60}",
+  "sig": "5912d8f94f3e07264ce1e9b53b6febd3128cf7016bb7bdf05c58cbc6a39202a6056b84cf5cc6457a45e7416df8cd29c63c1cf1a2bcb3c62ecc7b51d0c652b309"
  }
 ]
