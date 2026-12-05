@@ -24,17 +24,29 @@ def post_click_allowed(conf, live_order):
 def norm(s):
     return " ".join((s or "").casefold().split())
 
+def _two_reads(read_a, read_b, target_name, unreadable, mismatch_a, mismatch_b):
+    """Two independent reads of the SAME element must both equal the target (same normalization).
+    One comparison for every two-read guard, so the chip guard and the row guard cannot drift apart."""
+    t = norm(target_name)
+    a, b = norm(read_a), norm(read_b)
+    if not a or not b: raise Refuse(unreadable)
+    if a != t: raise Refuse(mismatch_a)
+    if b != t: raise Refuse(mismatch_b)
+    return True
+
 def chip_guard(chip_text, search_text, target_name, chip_from_vision_text):
     """Req 152: two independent checks on the SELECTED chip, never the search box.
     Guard A: the chip text read in the chip region equals the target.
     Guard B: a second, separate read (other crop/model call) of the chip equals the target.
     Search text is passed only to prove we did NOT rely on it: if chip text == search text but != target, refuse."""
-    t = norm(target_name)
-    a, b = norm(chip_text), norm(chip_from_vision_text)
-    if not a or not b: raise Refuse("chip_unreadable")
-    if a != t: raise Refuse("chip_mismatch_A")
-    if b != t: raise Refuse("chip_mismatch_B")
-    return True
+    return _two_reads(chip_text, chip_from_vision_text, target_name,
+                      "chip_unreadable", "chip_mismatch_A", "chip_mismatch_B")
+
+def row_guard(row_text, row_text_again, target_name):
+    """Req 152 (copy 10): the group ROW decides which group is opened, never the text typed in the search field.
+    Two reads of the row, from two fresh screenshots, must both equal the planned group name. Same comparison as
+    chip_guard. This is what stops a wrong target on a UI that has no chip at all."""
+    return _two_reads(row_text, row_text_again, target_name, "target_unreadable", "target_mismatch", "target_mismatch")
 
 def stable(region_a, region_b):
     """Req 155/156: compare ONLY the work-area signature (share dialog + target); video areas are excluded by the caller.

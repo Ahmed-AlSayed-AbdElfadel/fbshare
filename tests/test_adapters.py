@@ -115,7 +115,9 @@ def make_driver(mode, order=None, reply=None, text="G1"):
     def fake(model, snap, anchor, target, timeout):
         calls.append(target)
         if reply: return json.dumps(reply(target))
-        return json.dumps({"element": text if "chip" in target else "Post", "x": 350, "y": 320, "confidence": 0.9, "match": True})
+        if "chip" in target or "row" in target:      # a text read: the chip (when the UI has one) or the group row
+            return json.dumps({"element": text, "x": 350, "y": 320, "confidence": 0.9, "match": True})
+        return json.dumps({"element": "Post", "x": 350, "y": 320, "confidence": 0.9, "match": True})
     cfg = dict(appsettings.DEFAULTS); cfg["captions"] = {"mybag": "hello"}
     m = Mouse(); dr = driver.Driver(d, cfg, mode, order=order, vision=Vision(fake, cfg), screen=Scr(im), mouse=m, run_id="t", sleep=lambda s: None)
     return dr, m, calls, d
@@ -143,13 +145,26 @@ class TDriver(unittest.TestCase):
         with self.assertRaises(guards.Refuse): dr._step_post_click(G)
         self.assertEqual(m.clicks, [])
     def test_chip_mismatch_stops_group_152(self):
-        dr, *_ = make_driver("dry", text="Other group")
+        # the row reads the right group, the calibrated chip reads another one: the chip guard is still the last word
+        dr, *_ = make_driver("dry", reply=lambda t: {"element": "G1" if "row" in t else "Other group",
+                                                     "x": 350, "y": 320, "confidence": 0.9, "match": True})
         with self.assertRaises(machine.GroupStop) as c: machine.run_group(dr, G, "dry")
         self.assertEqual(c.exception.why, "chip_mismatch_A")
-    def test_uncalibrated_chip_refused_152(self):
-        dr, m, *_ = make_driver("dry"); del dr._calibration()["items"]["chip"]
+    def test_row_mismatch_stops_group_before_the_click_152(self):
+        dr, m, *_ = make_driver("dry", text="Other group")
         with self.assertRaises(machine.GroupStop) as c: machine.run_group(dr, G, "dry")
-        self.assertEqual(c.exception.why, "chip_region_unknown")
+        self.assertEqual(c.exception.why, "target_mismatch")
+        self.assertEqual([e for e in dr.events if e["step"] == "select_group"], [], "an unverified row was clicked")
+        self.assertEqual(len([e for e in dr.events if e["step"] == "row_check"]), 1, "the row was not read twice")
+    def test_uncalibrated_chip_logs_once_and_does_not_refuse_152(self):
+        dr, m, *_ = make_driver("dry"); del dr._calibration()["items"]["chip"]
+        r = machine.run_group(dr, G, "dry")
+        self.assertEqual(r["result"], "dry_ok")
+        lines = [e for e in dr.events if e["step"] == "chip" and e["note"] == "not_calibrated"]
+        self.assertEqual(len(lines), 1)
+        dr._step_confirm_group(G); dr._step_confirm_group(G)          # two more groups, same run
+        lines = [e for e in dr.events if e["step"] == "chip" and e["note"] == "not_calibrated"]
+        self.assertEqual(len(lines), 1, "the missing chip was logged more than once")
     def test_changed_screen_no_click_148(self):
         dr, m, *_ = make_driver("dry"); bad = screen(); ImageDraw.Draw(bad).rectangle((100, 100, 220, 150), fill=(250, 250, 0)); dr.screen = Scr(bad)
         with self.assertRaises(guards.Refuse): dr._click_item("share_button", G)

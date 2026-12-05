@@ -4,6 +4,17 @@ Folder to use: `C:\Users\<your Windows user>\fbshare4` (a new folder, nothing co
 Run everything in Windows Terminal, not the old CMD, which mangles Arabic.
 If any line prints `REFUSED` or `FAIL`, stop and send Main that exact line. Never add `--live` anywhere.
 
+Three things must be true before step 10, because the calibration is drawn on one exact screen:
+
+- Calibrate on the exact post you are going to share, opened by pasting its link into Chrome, never by navigating to it
+  through the page or the feed. Paste the same link every time: the post page has to render the same way at
+  calibration and at run time. Use the link Main gave you for this run.
+- Chrome maximized on the laptop screen, WhatsApp and the terminal on the external screen. That is the arrangement the
+  calibration is made in, and a run refuses instead of clicking if the Chrome window moves (`chrome_window_moved`).
+- The external monitor stays plugged in at the same resolution and scale. The recorded screen size is the whole virtual
+  desktop (all monitors), so unplugging it or changing its resolution or scaling makes the run refuse with
+  `screen_size_changed` until you recalibrate.
+
 1. Open Windows Terminal.
 2. `mkdir "%USERPROFILE%\fbshare4"`
 3. `cd /d "%USERPROFILE%\fbshare4"`
@@ -22,16 +33,20 @@ If any line prints `REFUSED` or `FAIL`, stop and send Main that exact line. Neve
 9. `py -m fbshare.main login`
    Chrome opens with the fbshare profile. Log in to Facebook by hand, open the page, come back to the terminal and
    press Enter. Expect `login ok: owner_confirmed`.
-10. `py -m fbshare.main calibrate --kind normal`
-    Follow the eight prompts (top-left corner, then bottom-right corner of each control). Expect at the end
-    `wrote ...\calibration.json (8 controls, Chrome ..., screen WxH, post kind normal)`.
+10. `py -m fbshare.main calibrate --kind <the kind of the post you are sharing>`
+    The kind is chosen per post, before you calibrate, and it has to match `post_kind` in step 13. This run shares a
+    reel, so the line is `py -m fbshare.main calibrate --kind reel`.
+    Every control prints one Arabic line saying what to point at, then asks for the top-left corner and then the
+    bottom-right corner of that control. Two controls may not exist on this UI: `chip` and `next_button`. For those,
+    press `s` to skip. Expect `not calibrated, the run does not use them: chip, next_button`, then
+    `wrote ...\calibration.json (6 controls, Chrome ..., screen WxH, post kind reel)`.
 11. `py -m fbshare.main calibrate --check`
-    Expect `OK` for every control, `anchors ok: 8/8`, then one line with profile, window, screen, dpi, zoom,
-    chrome version and post kind.
+    Expect `OK` for every calibrated control, `anchors ok: 6/6`, a line naming the controls that were skipped, then one
+    line with profile, window, screen, dpi, zoom, chrome version and post kind.
 12. `copy config.example.json config.json`
 13. `notepad config.json`
-    Fill `captions` (one string per page), `post_kind` (`normal` or `reel`, matching step 10), `update.repo` and
-    `update.branch` (`clean-start`). Save and close.
+    Fill `captions` (one string per page), `post_kind` (`reel` for this run, the same kind as step 10), `update.repo`
+    and `update.branch` (`clean-start`). Save and close.
 14. Bring the group lists in from the 3.4.2 folder, one command, no editing:
     `py -m fbshare.main import-342`
     Expect one line per page and a total, for example

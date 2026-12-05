@@ -1,4 +1,12 @@
-# 4.0.0 (review copy 9)
+# 4.0.0 (review copy 10)
+- calibration prints one short Arabic line per control, English name on the same line, so the terminal itself says
+  what to point at; the two optional controls say they are optional and how to skip.
+- docs: the post kind is chosen per post, calibrate on the exact post link pasted in, the two-screen arrangement,
+  and the virtual-desktop screen-size warning.
+- req 152 moves to the group row: two independent reads of the first result row, from two fresh screenshots, must
+  both equal the planned group before the row is clicked (`target_unreadable` / `target_mismatch`, no click).
+- `chip` and `next_button` are optional controls: a UI without them logs `chip not_calibrated` once and never
+  refuses a group, and a calibrated chip stays an extra guard.
 - `py -m fbshare.main import-342`: the 3.4.2 accepted_groups.csv in, every page imported, one line per page and a
   total, nothing imported when a row is bad. No manual splitting and no URL column to fill.
 - `docs/audit_public.py`: the public-tree audit, and the gate before any push. It refuses key material in every form

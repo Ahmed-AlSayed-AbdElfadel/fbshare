@@ -7,6 +7,27 @@ import time
 from . import anchors, capture
 
 
+# One short Arabic line per control, printed before the "press Enter" prompt, so the terminal itself says what to
+# point at. The English control name stays on the same line, so the log and the docs stay greppable.
+CONTROL_AR = {
+    "share_button": 'زر "مشاركة" اللي تحت البوست (تحت الفيديو)',
+    "share_dialog": 'شاشة "مشاركة في مجموعة" اللي بتفتح بعد "مشاركة": حط المربع على عنوانها فوق، مش على صف جروب',
+    "search_field": 'خانة البحث اللي فوق في نفس الشاشة',
+    "first_result": 'أول صف جروب في القايمة تحت خانة البحث (اسم الجروب اللي هيتشارك فيه)',
+    "caption_box": 'مربع الكابشن الفاضي في شاشة "إنشاء منشور"',
+    "post_button": 'الزر الأزرق "نشر" اللي تحت (متضغطوش دلوقتي)',
+    # the two optional controls: a skip hint, not a pointing instruction
+    "chip": 'اختياري: لو مفيش شريحة اسم الجروب بعد ما تختار الجروب، اضغط s',
+    "next_button": 'اختياري: لو مفيش زر "التالي"، اضغط s',
+}
+
+
+def prompt_for(name):
+    """The line printed before the prompt of one control: English name first, then the Arabic instruction."""
+    ar = CONTROL_AR.get(name)
+    return ("control: " + name + "  -  " + ar) if ar else ("control: " + name)
+
+
 def _wait(seconds, sleep, say, what):
     say("  " + what + " (%d s)" % seconds)
     for i in range(int(seconds), 0, -1):
@@ -42,6 +63,9 @@ def verify(root, say=print, screen=None, names=None):
             say("FAIL " + name + " " + e.why)
     say("")
     say("anchors ok: %d/%d" % (len((names or data["items"])) - len(bad), len(names or data["items"])))
+    missing = [n for n in anchors.ITEMS if n not in data["items"]]
+    if missing:
+        say("not calibrated (the run does not use them): " + ", ".join(missing))
     f = report_fields(data, root)
     say("profile %s | window %s | screen %s | dpi %s | zoom %s | chrome %s | post kind %s" % (
         f["profile_path"], f["window_size"], f["screen"], f["dpi_scale"], f["zoom"], f["chrome_version"], f["post_kind"]))
@@ -95,7 +119,7 @@ def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, s
     say("calibration: %d controls, one box each. Chrome maximized, zoom 100%%, logged in." % len(names))
     for name in names:
         say("")
-        say("control: " + name)
+        say(prompt_for(name))
         ans = ask("press Enter when the control is on screen (s = skip): ").strip().lower()
         if ans == "s":
             say("  skipped")
@@ -114,6 +138,10 @@ def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, s
             continue
         anchors.save(os.path.join(root, "calibration.json"), data)      # saved after every control: a crash keeps the rest
         say("  box %s saved" % (box,))
+    skipped = [n for n in names if n not in data["items"]]
+    if skipped:
+        say("not calibrated, the run does not use them: " + ", ".join(skipped))
+        say("(skip only a control this UI really does not have; a control that exists must be calibrated)")
     if len(data["items"]) < 4:
         say("too few controls (%d). Nothing written." % len(data["items"]))
         return 1

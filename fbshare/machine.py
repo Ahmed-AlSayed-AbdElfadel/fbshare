@@ -32,7 +32,8 @@ def run_group(env, group, mode, state=None, order=None):
                 break
             except (VisionStop, guards.Refuse) as e:
                 why = getattr(e, "why", str(e)); cat = "vision" if isinstance(e, VisionStop) else "navigation"
-                if why in ("anchor_mismatch", "blank_region", "caption_placeholder", "post_outside_box", "low_confidence", "chip_mismatch_A", "chip_mismatch_B", "chip_unreadable", "vision_limit"):
+                if why in ("anchor_mismatch", "blank_region", "caption_placeholder", "post_outside_box", "low_confidence", "chip_mismatch_A", "chip_mismatch_B", "chip_unreadable", "vision_limit",
+                        "target_mismatch", "target_unreadable", "target_region_unknown"):
                     raise GroupStop(why, cat)                                                                              # req 102, 114, 117, 152
                 if why in ("vision_too_slow", "vision_failing"): raise Abort(why, "vision")                                 # req 120, 154
                 tries += 1

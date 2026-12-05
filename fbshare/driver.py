@@ -52,6 +52,17 @@ class Driver:
             self._log(row)
         return row
 
+    def _say_once(self, step, note):
+        """One log line per run for a control that is not calibrated, so a missing control does not fill the log
+        with the same line for every group."""
+        seen = getattr(self, "_said", None)
+        if seen is None:
+            seen = self._said = set()
+        if (step, note) in seen:
+            return None
+        seen.add((step, note))
+        return self.log(step, note)
+
     def shot(self, group=None, tag=""):
         """A screenshot after every step, kept for review (Rio's evidence bar, req 9)."""
         try:
@@ -137,6 +148,16 @@ class Driver:
             self.cal = anchors.load(os.path.join(self.root, "calibration.json"))
         return self.cal
 
+    def _item_box(self, name):
+        """The calibrated box of one control, or None when that control is not in this calibration."""
+        try:
+            box = ((self._calibration()["items"].get(name) or {}).get("box"))
+        except (KeyError, TypeError):
+            return None
+        if not box or len(box) != 4:
+            return None
+        return tuple(box)
+
     def _click_item(self, name, group, why="click"):
         """Anchor check, then a click on a random point inside the calibrated box. Returns the point."""
         cal = self._calibration()
@@ -206,29 +227,46 @@ class Driver:
         self._click_item("search_field", group, "share_dialog")
         return {}
 
+    ROW_QUESTION = ("Read the group name in the FIRST row of the group list, the row this program is about to click. "
+                    "Put only that name, exactly as written. Do not read the search field.")
+
     def _step_select_group(self, group):
+        """Req 152 (copy 10): the group ROW decides which group is opened, never the text typed in the search field.
+        Two independent reads of the row, from two fresh screenshots, must both equal the planned group name, and
+        only then is the row clicked. An unreadable or different row stops the group before any click."""
         name = group.get("name") or ""
         self.mouse.type_text(name)
         self.log("type", "group_name", group=gid_of(group))
         self.sleep_between(1.5, 2.5)
+        box = self._item_box("first_result")
+        if box is None:
+            raise guards.Refuse("target_region_unknown")
+        a = self._read_text(self.screen.grab(), box, self.ROW_QUESTION)
+        self.sleep_between(0.4, 1.0)
+        b = self._read_text(self.screen.grab(), box, self.ROW_QUESTION)
+        self.log("row_check", "two reads of the first row", group=gid_of(group), read_a=a[:60], read_b=b[:60])
+        guards.row_guard(a, b, name)
         self._click_item("first_result", group, "select_group")
         return {}
 
     def _step_confirm_group(self, group):
-        """Req 152: the chip, not the search box, decides. Two separate reads of the chip must both equal the target."""
+        """Req 152: the target was already confirmed on the group row, before the click, by `_step_select_group`.
+        A calibrated chip is an extra, independent guard where the UI shows one. Without a chip the run records
+        `chip not_calibrated` once and moves on: the row check is what stops a wrong target, never the search box."""
         want = group.get("name") or ""
         cal = self._calibration()
-        img = self.screen.grab()
-        chip_box = tuple((cal["items"].get("chip") or {}).get("box") or (0, 0, 0, 0))
-        a = self._read_text(img, chip_box, "the selected group chip")
-        img2 = self.screen.grab()
-        b = self._read_text(img2, chip_box, "the selected group chip")
-        guards.chip_guard(a, (group.get("name") or ""), want, b)
-        self.log("confirm_group", want, group=gid_of(group), chip=a)
-        if "next_button" in cal["items"]:
-            self._click_item("next_button", group, "next")      # chip verified, now go to the preview screen
+        box = self._item_box("chip")
+        if box is None:
+            self._say_once("chip", "not_calibrated")
         else:
-            self.log("next", "not_calibrated_skipped", group=gid_of(group))
+            a = self._read_text(self.screen.grab(), box, "the selected group chip")
+            b = self._read_text(self.screen.grab(), box, "the selected group chip")
+            guards.chip_guard(a, "", want, b)
+            self.log("confirm_group", want, group=gid_of(group), chip=a)
+        if "next_button" in cal["items"]:
+            self._click_item("next_button", group, "next")      # target verified, now go to the composer
+        else:
+            self._say_once("next_button", "not_calibrated")
         return {"name_matches": True}
 
     def caption_for(self, group):

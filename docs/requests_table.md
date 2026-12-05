@@ -1,6 +1,6 @@
 # Requests table (157) - fbshare 4.0.0
 
-Copy: review copy 9. Commit: (filled by whoever pushes this copy)
+Copy: review copy 10. Commit: (filled by whoever pushes this copy)
 
 Logic Done = a simulator test in this tree proves the logic. Laptop Done = a real dry window on the laptop proved it.
 Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about the real screen.
@@ -158,7 +158,7 @@ Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about t
 | 149 | no simulator test | no | - |
 | 150 | no simulator test | no | - |
 | 151 | test_adapters.py::test_live_low_conf_no_click_151, test_guards.py::test_conf_gate_151, test_guards.py::test_post_click_151_20, test_vision_image.py::test_low_conf_one_retake_then_stop_151 | no | appsettings.py, vision.py |
-| 152 | test_adapters.py::test_chip_mismatch_stops_group_152, test_adapters.py::test_uncalibrated_chip_refused_152, test_guards.py::test_chip_guard_152 | no | driver.py, machine.py |
+| 152 | test_adapters.py::test_chip_mismatch_stops_group_152, test_adapters.py::test_row_mismatch_stops_group_before_the_click_152, test_adapters.py::test_uncalibrated_chip_logs_once_and_does_not_refuse_152, test_guards.py::test_chip_guard_152 | no | driver.py, machine.py |
 | 153 | test_adapters.py::test_flag_fails_audit_153, test_adapters.py::test_no_install_function_153, test_adapters.py::test_single_use_153, test_adapters.py::test_source_never_creates_flag_153, test_adapters.py::test_valid_order_20_153, test_guards.py::test_autostart_153 | no | appsettings.py, main.py, orderfile.py |
 | 154 | test_guards.py::test_timeout_154, test_vision_image.py::test_ok_returns_and_logs_118_154, test_vision_image.py::test_repeated_slow_stops_session_154, test_vision_image.py::test_timeout_40_154 | no | appsettings.py, machine.py, vision.py |
 | 155 | test_guards.py::test_stability_155_157, test_vision_image.py::test_video_only_change_is_stable_155_156 | no | appsettings.py, capture.py, driver.py, machine.py |

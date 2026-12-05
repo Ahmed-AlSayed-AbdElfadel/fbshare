@@ -52,3 +52,13 @@ Nothing else changed in this copy: dry still cannot press Post, live still needs
 
 Additive only: a new module `fbshare/import342.py` and a new CLI command. Nothing on the run path changed.
 
+## Copy 10 (the group row is the target check)
+
+| item | change | test |
+|---|---|---|
+| 1 | The target check moved to the group row. `_step_select_group` reads the first row twice, from two fresh screenshots, and both reads must equal the planned group name (`guards.row_guard`, the same comparison `chip_guard` uses) before the row is clicked. An unreadable or different row refuses with `target_unreadable` or `target_mismatch`, stops that group, and clicks nothing. | test_copy10.py::TRowGuard (8 tests), test_adapters.py::test_row_mismatch_stops_group_before_the_click_152 |
+| 2 | `chip` and `next_button` are optional controls. A calibration without them logs `chip not_calibrated` and `next_button not_calibrated` once per run and never refuses a group; a calibrated chip is still an extra guard. `calibrate` prints what it skipped and `calibrate --check` lists it. | TMissingControls (5), TCalibrationSkips (1), test_adapters.py::test_uncalibrated_chip_logs_once_and_does_not_refuse_152 |
+| 3 | Every control prints one short Arabic line before its prompt, with the English control name on the same line (`calibrate.prompt_for`, `CONTROL_AR`). `chip` and `next_button` print that they are optional and how to skip. | TCalibrationPrompts (3 tests) |
+| 4 | docs/laptop_sequence.md and docs/calibration.md: the kind is chosen per post before calibrating, calibrate on the exact post link pasted in, the two-screen arrangement, and the warning that the recorded screen is the whole virtual desktop so unplugging or rescaling the external monitor refuses with `screen_size_changed`. | docs only |
+| why | The chip came from req 152's own wording and was never on a real screen: 3.4.2 has no chip at all, and its driver already recorded that the composer shows no group name. Ahmed's December 2026 UI goes from the group row straight to the composer, so the row is the element that can be read twice. | - |
+
