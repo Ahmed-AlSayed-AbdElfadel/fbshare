@@ -1,6 +1,7 @@
 # Requests table (157) - fbshare 4.0.0
 
 Laptop-proven: 0 of 157. Nothing has run on the real laptop or real Facebook yet.
+Totals: 93 simulator-only, 25 code only, 39 open.
 Simulator-only means a local test proves the logic, not the real screen. Real-UI requests stay unproven until the dry windows produce logs, shots and Gemini JSON.
 Numbers are read from test names and from `req N` comments, so a row is a claim about a named test, not a judgement.
 
@@ -126,7 +127,7 @@ Numbers are read from test names and from `req N` comments, so a row is a claim 
 | 118 | Simulator-only (test) | test_vision_image.py::test_ok_returns_and_logs_118_154 |
 | 119 | Simulator-only (test) | test_vision_image.py::test_crop_119 |
 | 120 | Simulator-only (test) | test_vision_image.py::test_no_infinite_retry_120, test_vision_image.py::test_session_limit_120 |
-| 121 | Simulator-only (test) | test_vision_image.py::test_20_screen_test_121 |
+| 121 | Simulator-only (test) | test_new_pieces.py::test_twenty_cases_all_pass_121, test_vision_image.py::test_20_screen_test_121 |
 | 122 | Code only, no test | gemini.py, vision.py |
 | 123 | Simulator-only (test) | test_vision_image.py::test_monitor_sampling_and_caps_123_125_126_127 |
 | 124 | Simulator-only (test) | test_new_pieces.py::test_ten_windows_table_124, test_vision_image.py::test_monitor_jpeg_124 |

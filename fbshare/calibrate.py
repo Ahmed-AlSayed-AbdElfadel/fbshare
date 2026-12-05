@@ -18,6 +18,33 @@ def record_box(data, name, img, box):
     return anchors.record(data, name, box, img)
 
 
+def verify(root, say=print, screen=None, names=None):
+    """Check-only: does every calibrated anchor still match the live screen? No clicks, nothing written."""
+    screen = screen or capture
+    capture.dpi_aware()
+    path = os.path.join(root, "calibration.json")
+    try:
+        data = anchors.load(path)
+    except anchors.AnchorError as e:
+        say("calibration: " + e.why)
+        return 1
+    img = screen.grab()
+    ok, why = anchors.geometry_ok(data, img.size, screen.window_rect("facebook") if hasattr(screen, "window_rect") else None)
+    if not ok:
+        say("geometry: " + why + " (redo the calibration)")
+    bad = []
+    for name in (names or [n for n in anchors.ITEMS if n in data["items"]]):
+        try:
+            anchors.verify(data, name, img)
+            say("OK   " + name)
+        except anchors.AnchorError as e:
+            bad.append(name)
+            say("FAIL " + name + " " + e.why)
+    say("")
+    say("anchors ok: %d/%d" % (len((names or data["items"])) - len(bad), len(names or data["items"])))
+    return 0 if (ok and not bad) else 1
+
+
 def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, seconds=6, names=None):
     screen = screen or capture
     if mouse is None:
@@ -47,6 +74,7 @@ def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, s
         except anchors.AnchorError as e:
             say("  refused: " + e.why)
             continue
+        anchors.save(os.path.join(root, "calibration.json"), data)      # saved after every control: a crash keeps the rest
         say("  box %s saved" % (box,))
     if len(data["items"]) < 4:
         say("too few controls (%d). Nothing written." % len(data["items"]))

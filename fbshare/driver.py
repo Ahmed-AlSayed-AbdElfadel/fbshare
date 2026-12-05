@@ -140,6 +140,15 @@ class Driver:
         return {}
 
     def _step_open_post(self, group):
+        """Read-only first: what kind of post is on screen? Recorded as evidence (reel vs normal), never used to
+        change a click, because which kind My Bag publishes is Ahmed's/Rio's call, not a guess of mine."""
+        try:
+            img = self.screen.grab()
+            kind = self._read_text(img, (0, 0, max(8, img.size[0] // 3), max(8, img.size[1] // 3)),
+                                   "Is this a reel/video post or a normal photo post? Answer: reel, video or normal.")
+            self.log("post_kind", kind[:40], group=gid_of(group))
+        except Exception as e:
+            self.log("post_kind", "unknown:" + type(e).__name__, group=gid_of(group))
         self._click_item("share_button", group, "open_post")
         return {}
 

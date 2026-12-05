@@ -87,4 +87,84 @@ class TLogin(unittest.TestCase):
         self.assertFalse(ok); self.assertEqual(note, "login_timeout")
     def test_chip_is_its_own_item(self):
         self.assertIn("chip", anchors.ITEMS)
-if __name__ == "__main__": unittest.main()
+
+class TScreens(unittest.TestCase):
+    def make(self, n, expect=True, bad=False):
+        from PIL import Image
+        d = tempfile.mkdtemp()
+        for i in range(n):
+            sub = os.path.join(d, "case%02d" % i); os.makedirs(sub)
+            Image.new("RGB", (200, 150), (240, 240, 240)).save(os.path.join(sub, "screen.jpg"))
+            Image.new("RGB", (40, 20), (10, 10, 10)).save(os.path.join(sub, "anchor.jpg"))
+            json.dump({"target": "Share button", "expect_match": expect, "expect_box": [10, 10, 100, 100]},
+                      open(os.path.join(sub, "case.json"), "w"))
+        return d
+    def test_twenty_cases_all_pass_121(self):
+        from fbshare import screens
+        d = self.make(20)
+        ask = lambda s, a, t: {"x": 50, "y": 50, "confidence": 0.9, "match": True, "element": t}
+        rec = screens.run(d, ask); self.assertTrue(rec["all_pass"]); self.assertEqual(rec["passed"], 20)
+        w = screens.write(rec, os.path.join(d, "out")); self.assertTrue(os.path.exists(w["md"]))
+    def test_point_outside_box_fails(self):
+        from fbshare import screens
+        d = self.make(20)
+        ask = lambda s, a, t: {"x": 500, "y": 500, "confidence": 0.9, "match": True, "element": t}
+        rec = screens.run(d, ask); self.assertFalse(rec["all_pass"]); self.assertEqual(rec["passed"], 0)
+    def test_refusal_case_passes_only_when_refused(self):
+        from fbshare import screens
+        from fbshare.vision import VisionStop
+        d = self.make(20, expect=False)
+        def refuse(s, a, t): raise VisionStop("low_confidence")
+        self.assertTrue(screens.run(d, refuse)["all_pass"])
+        def guess(s, a, t): return {"x": 50, "y": 50, "confidence": 0.9, "match": True, "element": t}
+        self.assertFalse(screens.run(d, guess)["all_pass"])
+    def test_under_twenty_is_not_all_pass(self):
+        from fbshare import screens
+        d = self.make(5)
+        ask = lambda s, a, t: {"x": 50, "y": 50, "confidence": 0.9, "match": True, "element": t}
+        self.assertFalse(screens.run(d, ask)["all_pass"])
+
+
+
+class TCalibrateAndPostKind(unittest.TestCase):
+    def test_calibrate_check_mode_reports_anchors(self):
+        from PIL import Image, ImageDraw
+        from fbshare import calibrate, anchors
+        root = tempfile.mkdtemp()
+        im = Image.new("RGB", (400, 300), (230, 230, 230)); dr = ImageDraw.Draw(im)
+        dr.rectangle((50, 50, 150, 100), fill=(30, 90, 200))
+        for x in range(60, 140, 10): dr.rectangle((x, 60, x + 4, 90), fill=(255, 255, 255))
+        data = anchors.empty({"w": 400, "h": 300}); anchors.record(data, "share_button", (50, 50, 150, 100), im)
+        anchors.save(os.path.join(root, "calibration.json"), data)
+        class S:
+            def grab(s): return im.copy()
+            def window_rect(s, t=None): return None
+        self.assertEqual(calibrate.verify(root, say=lambda *a: None, screen=S()), 0)
+    def test_detect_post_kind_is_logged_not_acted_on(self):
+        import fbshare.driver as D
+        dr, m, calls, d = None, None, None, None
+        from fbshare import appsettings, anchors
+        from fbshare.vision import Vision
+        from PIL import Image, ImageDraw
+        root = tempfile.mkdtemp(); im = Image.new("RGB", (400, 300), (230, 230, 230)); ImageDraw.Draw(im).rectangle((50, 50, 150, 100), fill=(30, 90, 200))
+        for x in range(60, 140, 10): ImageDraw.Draw(im).rectangle((x, 60, x + 4, 90), fill=(255, 255, 255))
+        cal = anchors.empty({"w": 400, "h": 300})
+        for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
+        anchors.save(os.path.join(root, "calibration.json"), cal)
+        cfg = dict(appsettings.DEFAULTS)
+        def fake(model, snap, anc, target, timeout):
+            return json.dumps({"element": "reel" if "reel" in target else "x", "x": 100, "y": 75, "confidence": 0.9, "match": True})
+        class S:
+            def grab(s): return im.copy()
+            def window_rect(s, t=None): return None
+        class M:
+            def click_box(s, box, rng, sleep): return (100, 75)
+            def in_corner(s): return False
+        dr = D.Driver(root, cfg, "dry", vision=Vision(fake, cfg), screen=S(), mouse=M(), run_id="t", sleep=lambda s: None)
+        dr._step_open_post({"group_id": "1"})
+        kinds = [e for e in dr.events if e["step"] == "post_kind"]
+        self.assertTrue(kinds); self.assertIn("reel", kinds[0]["note"])
+
+
+if __name__ == "__main__":
+    unittest.main()

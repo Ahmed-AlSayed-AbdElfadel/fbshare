@@ -168,6 +168,9 @@ def cmd_run(args):
         return 1
     say("%d groups this session" % len(groups))
     summary = machine.run_session(d, st, groups, mode, os.path.basename(log_path))
+    chat = status.AppendLog(os.path.join(os.path.dirname(log_path), "gemini_chat-%s.jsonl" % os.path.basename(log_path)))
+    for row in vision.log:
+        chat.add("vision", **row)
     status.write_status(os.path.join(root, "logs", "status.json"),
                         {"run": os.path.basename(log_path), "mode": mode, "summary": summary, "ended": time.time()})
     say("summary: " + json.dumps(summary, ensure_ascii=False))
@@ -254,7 +257,11 @@ def cmd_dry_windows(args):
         groups = st.due_groups(limit=args.groups)
         if not groups:
             return {"ok": 0, "failed": 0, "aborted": "no_groups", "run_id": run_id}
+        before = len(vision.log)
         summary = machine.run_session(d, st, groups, "dry", run_id)
+        chat = status.AppendLog(os.path.join(folder, "gemini_chat.jsonl"))
+        for row in vision.log[before:]:
+            chat.add("vision", **row)
         summary["run_id"] = run_id
         return summary
 
@@ -263,6 +270,50 @@ def cmd_dry_windows(args):
     say(json.dumps({k: rec[k] for k in ("count", "planned", "stopped_early", "windows_with_a_full_pass", "total_ok", "total_failed")}, ensure_ascii=False))
     say("table: " + os.path.join(root, "logs", "drywindows", "summary.md"))
     return 0
+
+
+def cmd_preflight(args):
+    """One command for the laptop: environment, clean state, model access, calibration. Nothing clicks."""
+    root = root_dir()
+    cfg = _load(root)
+    say("== doctor")
+    d = cmd_doctor(args)
+    say("")
+    say("== audit")
+    a = cmd_audit(argparse.Namespace(json=False))
+    say("")
+    say("== models")
+    m = cmd_models_check(args)
+    say("")
+    cal = os.path.exists(os.path.join(root, "calibration.json"))
+    say(("OK   " if cal else "FAIL ") + "calibration".ljust(15) + ("present" if cal else "run: py -m fbshare.main calibrate"))
+    ok = (d == 0) and (m == 0) and cal
+    say("")
+    say("preflight: " + ("ready for a dry run" if ok else "not ready (see FAIL lines). A failed audit blocks live, not dry."))
+    return 0 if ok else 1
+
+
+def cmd_screen_cases(args):
+    """Writes the 20 case folders with their case.json, ready for screenshots from the laptop."""
+    from . import screencases
+    res = screencases.scaffold(os.path.join(root_dir(), args.dir))
+    say("%d case folders written under %s" % (len(res["cases"]), args.dir))
+    say("read: " + res["readme"])
+    return 0
+
+
+def cmd_screen_test(args):
+    """The 20-screen table: every case must answer correctly, refusals included (req 121)."""
+    root = root_dir()
+    cfg = _load(root)
+    from . import gemini, screens
+    from .vision import Vision
+    v = Vision(gemini.HttpVision(), cfg)
+    rec = screens.run(args.dir, lambda snap, anc, target: v.ask(snap, anc, target), min_cases=args.min)
+    where = screens.write(rec, os.path.join(root, "logs", "screens"))
+    say("%d/%d cases passed (all pass: %s)" % (rec["passed"], rec["n"], rec["all_pass"]))
+    say("table: " + where["md"])
+    return 0 if rec["all_pass"] else 1
 
 
 def cmd_remove_startup(args):
@@ -277,6 +328,8 @@ def cmd_calibrate(args):
     root = root_dir()
     from . import capture, calibrate
     capture.dpi_aware()
+    if args.check:
+        return calibrate.verify(root, say)
     return calibrate.run(root, say)
 
 
@@ -292,9 +345,12 @@ def build_parser():
     r.add_argument("--groups", type=int, default=0)
     sub.add_parser("update")
     sub.add_parser("bridge")
-    sub.add_parser("calibrate")
+    c = sub.add_parser("calibrate"); c.add_argument("--check", action="store_true")
     sub.add_parser("remove-startup")
     sub.add_parser("models-check")
+    sc = sub.add_parser("screen-cases"); sc.add_argument("--dir", default="screen_cases")
+    sub.add_parser("preflight")
+    st = sub.add_parser("screen-test"); st.add_argument("--dir", default="screen_cases"); st.add_argument("--min", type=int, default=20)
     lg = sub.add_parser("login"); lg.add_argument("--vision-check", action="store_true")
     dw = sub.add_parser("dry-windows"); dw.add_argument("--count", type=int, default=10); dw.add_argument("--groups", type=int, default=3)
     k = sub.add_parser("set-cmd-key"); k.add_argument("hex")
@@ -305,7 +361,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     fn = {"version": cmd_version, "doctor": cmd_doctor, "audit": cmd_audit, "set-key": cmd_set_key,
           "groups": cmd_groups, "run": cmd_run, "update": cmd_update, "bridge": cmd_bridge,
-          "calibrate": cmd_calibrate, "remove-startup": cmd_remove_startup, "set-cmd-key": cmd_set_cmd_key, "models-check": cmd_models_check, "login": cmd_login,
+          "calibrate": cmd_calibrate, "remove-startup": cmd_remove_startup, "set-cmd-key": cmd_set_cmd_key, "models-check": cmd_models_check, "login": cmd_login, "screen-test": cmd_screen_test, "preflight": cmd_preflight, "screen-cases": cmd_screen_cases,
           "dry-windows": cmd_dry_windows}.get(args.cmd)
     if fn is None:
         build_parser().print_help()
