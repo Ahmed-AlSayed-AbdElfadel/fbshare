@@ -42,10 +42,35 @@ def verify(root, say=print, screen=None, names=None):
             say("FAIL " + name + " " + e.why)
     say("")
     say("anchors ok: %d/%d" % (len((names or data["items"])) - len(bad), len(names or data["items"])))
+    f = report_fields(data, root)
+    say("profile %s | window %s | screen %s | dpi %s | zoom %s | chrome %s | post kind %s" % (
+        f["profile_path"], f["window_size"], f["screen"], f["dpi_scale"], f["zoom"], f["chrome_version"], f["post_kind"]))
     return 0 if (ok and not bad) else 1
 
 
-def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, seconds=6, names=None):
+def report_fields(data, root, cfg=None):
+    """The fields Rio asked for, read back out of a calibration file (no screen needed)."""
+    ch = data.get("chrome") or {}; sc = data.get("screen") or {}
+    rect = ch.get("rect") or {k: ch.get(k) for k in ("left", "top", "width", "height")}
+    return {
+        "profile_path": data.get("profile") or (cfg or {}).get("chrome_profile_dir", "chrome_profile"),
+        "window_size": "%sx%s" % (rect.get("width", "?"), rect.get("height", "?")),
+        "window_rect": rect,
+        "screen": "%sx%s" % (sc.get("w", "?"), sc.get("h", "?")),
+        "dpi_scale": data.get("dpi_scale"),
+        "zoom": data.get("zoom", 100),
+        "chrome_version": ch.get("version") or "?",
+        "post_kind": data.get("post_kind", "normal"),
+        "anchors_dir": data.get("anchors_dir", "anchors"),
+        "controls": sorted((data.get("items") or {}).keys()),
+        "coordinates": {k: v.get("box") for k, v in (data.get("items") or {}).items()},
+        "created": data.get("created"),
+        "version": data.get("version"),
+        "note": data.get("note", ""),
+    }
+
+
+def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, seconds=6, names=None, kind="normal"):
     screen = screen or capture
     if mouse is None:
         from . import winmouse as mouse
@@ -54,7 +79,19 @@ def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, s
     img = screen.grab()
     rect = screen.window_rect("facebook") if hasattr(screen, "window_rect") else None
     from . import chrome
-    data = anchors.empty({"w": img.size[0], "h": img.size[1]}, {"version": chrome.version(), "rect": rect})
+    try:
+        chrome_ver = chrome.version()
+    except Exception:
+        chrome_ver = ""
+    data = anchors.empty({"w": img.size[0], "h": img.size[1]}, {"version": chrome_ver, "rect": rect})
+    data["dpi_scale"] = capture.dpi_scale()
+    data["zoom"] = 100
+    data["profile"] = os.path.join(root, "chrome_profile")
+    data["post_kind"] = kind
+    data["anchors_dir"] = "anchors"
+    data["note"] = "calibration v2 for fbshare 4.0.0; a 3.4.2 calibration file is never reused; one calibration per post kind"
+    anchor_dir = os.path.join(root, "anchors")
+    os.makedirs(anchor_dir, exist_ok=True)
     say("calibration: %d controls, one box each. Chrome maximized, zoom 100%%, logged in." % len(names))
     for name in names:
         say("")
@@ -71,6 +108,7 @@ def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, s
         shot = screen.grab()
         try:
             record_box(data, name, shot, box)
+            shot.crop(anchors.inner_box(box)).save(os.path.join(anchor_dir, name + ".png"))
         except anchors.AnchorError as e:
             say("  refused: " + e.why)
             continue
@@ -82,6 +120,7 @@ def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, s
     path = os.path.join(root, "calibration.json")
     anchors.save(path, data)
     say("")
-    say("wrote %s (%d controls, Chrome %s, screen %dx%d)" % (path, len(data["items"]),
-                                                             data["chrome"]["version"] or "?", data["screen"]["w"], data["screen"]["h"]))
+    say("wrote %s (%d controls, Chrome %s, screen %dx%d, post kind %s)" % (
+        path, len(data["items"]), data["chrome"]["version"] or "?", data["screen"]["w"], data["screen"]["h"], kind))
+    say("anchor screenshots: " + anchor_dir)
     return 0

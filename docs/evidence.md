@@ -31,6 +31,11 @@ release signature over every installed file, no key in config, dry pinned as the
 ## Preflight (`py -m fbshare.main preflight`)
 Doctor, audit, model access, calibration presence. It clicks nothing. A failed audit blocks live, not dry.
 
+## Readiness wording
+A request counts as ready only when all 157 requests have logic evidence AND the laptop evidence exists (dry windows,
+screen table, calibration report, mouse logs, Gemini chat). Copy 6 has logic evidence for 118 of 157 and laptop evidence
+for 0 of 157. It is not "150 done": no count of done requests is claimed beyond what the table shows per row.
+
 ## Still missing for full evidence
 Real laptop screenshots with the Chrome window rectangle, the calibration file that goes with them, the mouse logs
 above, and the proof that the 3.4.2 `share_refused` ("too far from the usual place") failure is gone.

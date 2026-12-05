@@ -53,6 +53,11 @@ def box_ok(box, size):
     return 0 <= x1 < x2 <= size[0] and 0 <= y1 < y2 <= size[1] and (x2 - x1) >= 8 and (y2 - y1) >= 8
 
 
+def inner_box(box, margin=6):
+    x1, y1, x2, y2 = [int(v) for v in box]
+    return (x1 + margin, y1 + margin, max(x1 + margin + 4, x2 - margin), max(y1 + margin + 4, y2 - margin))
+
+
 def record(data, name, box, img, margin=6):
     """Store the box and the signature of the control inside it. The anchor is the inner area of the box."""
     if name not in ITEMS:
@@ -60,7 +65,7 @@ def record(data, name, box, img, margin=6):
     if not box_ok(box, img.size):
         raise AnchorError("box_out_of_screen")
     x1, y1, x2, y2 = [int(v) for v in box]
-    inner = (x1 + margin, y1 + margin, max(x1 + margin + 4, x2 - margin), max(y1 + margin + 4, y2 - margin))
+    inner = inner_box(box, margin)
     sig = imagelogic.signature(imagelogic.crop_work(img, inner))
     data["items"][name] = {"box": [x1, y1, x2, y2], "anchor": sig.hex(), "created": int(time.time())}
     return data

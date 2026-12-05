@@ -362,6 +362,30 @@ def cmd_screen_test(args):
     return 0 if rec["all_pass"] else 1
 
 
+def cmd_rollback(args):
+    """List backups, or restore one (with a snapshot first, so the rollback itself can be undone)."""
+    root = root_dir()
+    from . import rollback
+    if args.list or not args.restore:
+        rows = rollback.list_backups(root)
+        if not rows:
+            say("no backups under " + os.path.join(root, "backups"))
+            return 1
+        for r in rows:
+            say("%-32s v%-8s %s  (%d files)" % (r["name"], r["version"], r["created"], r["files"]))
+        say("")
+        say("restore one with: py -m fbshare.main rollback --restore backups/<name> [--dry-run]")
+        return 0
+    path = args.restore if os.path.isabs(args.restore) else os.path.join(root, args.restore)
+    res = rollback.restore(root, path, dry_run=args.dry_run)
+    say(("would restore %d files" if args.dry_run else "restored %d files") % len(res["restored"]))
+    if res["pre_rollback_snapshot"]:
+        say("the state before this rollback was saved to " + res["pre_rollback_snapshot"])
+    if res["skipped"]:
+        say("skipped %d files inside backups/" % len(res["skipped"]))
+    return 0
+
+
 def cmd_remove_startup(args):
     """Removes the old 3.x startup scripts (fbshare_bridge.cmd, fbshare_run.cmd) so nothing starts at boot."""
     from . import bridge
@@ -376,7 +400,7 @@ def cmd_calibrate(args):
     capture.dpi_aware()
     if args.check:
         return calibrate.verify(root, say)
-    return calibrate.run(root, say)
+    return calibrate.run(root, say, kind=args.kind)
 
 
 def build_parser():
@@ -391,8 +415,10 @@ def build_parser():
     r.add_argument("--groups", type=int, default=0)
     sub.add_parser("update")
     sub.add_parser("bridge")
-    c = sub.add_parser("calibrate"); c.add_argument("--check", action="store_true")
+    c = sub.add_parser("calibrate"); c.add_argument("--check", action="store_true"); c.add_argument("--kind", default="normal", choices=("normal", "reel"))
     sub.add_parser("remove-startup")
+    rb = sub.add_parser("rollback"); rb.add_argument("--list", action="store_true")
+    rb.add_argument("--restore"); rb.add_argument("--dry-run", action="store_true")
     sub.add_parser("models-check")
     sc = sub.add_parser("screen-cases"); sc.add_argument("--dir", default="screen_cases")
     sub.add_parser("preflight")
@@ -407,7 +433,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     fn = {"version": cmd_version, "doctor": cmd_doctor, "audit": cmd_audit, "set-key": cmd_set_key,
           "groups": cmd_groups, "run": cmd_run, "update": cmd_update, "bridge": cmd_bridge,
-          "calibrate": cmd_calibrate, "remove-startup": cmd_remove_startup, "set-cmd-key": cmd_set_cmd_key, "models-check": cmd_models_check, "login": cmd_login, "screen-test": cmd_screen_test, "preflight": cmd_preflight, "screen-cases": cmd_screen_cases,
+          "calibrate": cmd_calibrate, "remove-startup": cmd_remove_startup, "rollback": cmd_rollback, "set-cmd-key": cmd_set_cmd_key, "models-check": cmd_models_check, "login": cmd_login, "screen-test": cmd_screen_test, "preflight": cmd_preflight, "screen-cases": cmd_screen_cases,
           "dry-windows": cmd_dry_windows}.get(args.cmd)
     if fn is None:
         build_parser().print_help()

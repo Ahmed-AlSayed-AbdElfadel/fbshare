@@ -26,6 +26,15 @@ def dpi_aware():
             return False
 
 
+def dpi_scale():
+    """The Windows scale factor (1.0 = 100%). Recorded in the calibration report (Rio's evidence fields)."""
+    try:
+        import ctypes
+        return round(ctypes.windll.user32.GetDpiForSystem() / 96.0, 2)
+    except Exception:
+        return None
+
+
 def grab(bbox=None):
     """Whole virtual screen (all monitors) or a box. Returns a PIL image in RGB."""
     try:

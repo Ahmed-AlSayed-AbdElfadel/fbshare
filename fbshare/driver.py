@@ -165,6 +165,18 @@ class Driver:
         self.sleep_between(2.0, 4.0)
         return {}
 
+    def expected_post_kind(self, group):
+        return ((self.cfg.get("post_kind") or {}).get((group.get("page") or "").strip()) or "").strip().lower()
+
+    @staticmethod
+    def normalize_kind(text):
+        t = (text or "").lower()
+        if "reel" in t or "video" in t:
+            return "reel"
+        if "normal" in t or "photo" in t or "image" in t:
+            return "normal"
+        return ""
+
     def _step_open_post(self, group):
         """Read-only first: what kind of post is on screen? Recorded as evidence (reel vs normal), never used to
         change a click, because which kind My Bag publishes is Ahmed's/Rio's call, not a guess of mine."""
@@ -173,6 +185,14 @@ class Driver:
             kind = self._read_text(img, (0, 0, max(8, img.size[0] // 3), max(8, img.size[1] // 3)),
                                    "Is this a reel/video post or a normal photo post? Answer: reel, video or normal.")
             self.log("post_kind", kind[:40], group=gid_of(group))
+            seen, want = self.normalize_kind(kind), self.expected_post_kind(group)
+            if want and seen and seen != want:
+                raise guards.Refuse("post_kind_mismatch:%s!=%s" % (seen, want))       # never share the wrong kind of post
+            cal_kind = (self._calibration().get("post_kind") or "").strip().lower()
+            if want and cal_kind and cal_kind != want:
+                raise guards.Refuse("calibration_kind_mismatch:%s!=%s" % (cal_kind, want))
+        except guards.Refuse:
+            raise
         except Exception as e:
             self.log("post_kind", "unknown:" + type(e).__name__, group=gid_of(group))
         self._click_item("share_button", group, "open_post")
