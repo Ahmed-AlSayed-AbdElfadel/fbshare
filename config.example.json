@@ -3,14 +3,14 @@
   "mybag"
  ],
  "page_names": {
-  "mybag": "شنطتي | My Bag"
+  "mybag": "<page display name>"
  },
  "post_urls": {
   "mybag": "https://www.facebook.com/<PAGE>/posts/<POST_ID>"
  },
  "captions": {
   "mybag": [
-   "محل شنطتي | My Bag - للطلب جملة من أول قطعة لتجار الجملة والأونلاين، وخصم خاص لتجار الجملة والأونلاين TELEGRAM_LINK_HERE"
+   "<the caption line with the Telegram link, one line>"
   ]
  },
  "update": {
