@@ -219,10 +219,10 @@ class TConfigMerge(unittest.TestCase):
     def test_captions_and_update_come_from_config_json(self):
         from fbshare import main as M
         root = tempfile.mkdtemp()
-        json.dump({"captions": {"mybag": ["hello"]}, "update": {"repo": "a/b", "branch": "clean-start"}},
+        json.dump({"captions": {"mybag": "hello"}, "update": {"repo": "a/b", "branch": "clean-start"}},
                   open(os.path.join(root, "config.json"), "w"))
         cfg = M._load(root)
-        self.assertEqual(cfg["captions"]["mybag"], ["hello"]); self.assertEqual(cfg["update"]["branch"], "clean-start")
+        self.assertEqual(cfg["captions"]["mybag"], "hello"); self.assertEqual(cfg["update"]["branch"], "clean-start")
     def test_config_json_cannot_loosen_a_guard(self):
         from fbshare import main as M
         root = tempfile.mkdtemp()
@@ -259,7 +259,7 @@ def _driver(mode="dry", captions=None, order=None, unstable=False, reply=None):
     cal = anchors.empty({"w": 400, "h": 300})
     for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
     anchors.save(os.path.join(root, "calibration.json"), cal)
-    cfg = dict(appsettings.DEFAULTS); cfg["captions"] = captions if captions is not None else {"mybag": ["hello"]}
+    cfg = dict(appsettings.DEFAULTS); cfg["captions"] = captions if captions is not None else {"mybag": "hello"}
     state = {"n": 0}
     class S:
         def grab(s):
@@ -280,7 +280,7 @@ def _driver(mode="dry", captions=None, order=None, unstable=False, reply=None):
 class TFixes(unittest.TestCase):
     def test_fix1_caption_missing_for_that_page_stops_152x(self):
         from fbshare import machine
-        d, m, root = _driver(captions={"mybag": ["hello"]})
+        d, m, root = _driver(captions={"mybag": "hello"})
         g = {"group_id": "1", "name": "G1", "page": "khatwa", "url": "https://www.facebook.com/groups/1"}
         with self.assertRaises(machine.GroupStop) as c: machine.run_group(d, g, "dry")
         self.assertEqual(c.exception.why, "caption_missing:khatwa")
@@ -288,7 +288,7 @@ class TFixes(unittest.TestCase):
         self.assertEqual(m.typed, ["G1"])                  # only the group name was typed, nothing else
     def test_fix1_caption_of_its_own_page_is_typed(self):
         from fbshare import machine
-        d, m, root = _driver(captions={"mybag": ["hello"], "khatwa": ["other brand"]})
+        d, m, root = _driver(captions={"mybag": "hello", "khatwa": "other brand"})
         machine.run_group(d, {"group_id": "1", "name": "G1", "page": "khatwa", "url": "https://www.facebook.com/groups/1"}, "dry")
         self.assertEqual(m.typed, ["G1", "other brand"])
     def test_fix1_group_without_page_refused(self):

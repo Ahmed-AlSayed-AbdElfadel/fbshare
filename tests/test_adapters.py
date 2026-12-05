@@ -116,7 +116,7 @@ def make_driver(mode, order=None, reply=None, text="G1"):
         calls.append(target)
         if reply: return json.dumps(reply(target))
         return json.dumps({"element": text if "chip" in target else "Post", "x": 350, "y": 320, "confidence": 0.9, "match": True})
-    cfg = dict(appsettings.DEFAULTS); cfg["captions"] = {"mybag": ["hello"]}
+    cfg = dict(appsettings.DEFAULTS); cfg["captions"] = {"mybag": "hello"}
     m = Mouse(); dr = driver.Driver(d, cfg, mode, order=order, vision=Vision(fake, cfg), screen=Scr(im), mouse=m, run_id="t", sleep=lambda s: None)
     return dr, m, calls, d
 
@@ -155,7 +155,7 @@ class TDriver(unittest.TestCase):
         with self.assertRaises(guards.Refuse): dr._click_item("share_button", G)
         self.assertEqual(m.clicks, [])
     def test_live_placeholder_caption_refused(self):
-        dr, *_ = make_driver("live", order={"id": 1}); dr.cfg["captions"] = {"mybag": ["TELEGRAM_LINK_HERE"]}
+        dr, *_ = make_driver("live", order={"id": 1}); dr.cfg["captions"] = {"mybag": "TELEGRAM_LINK_HERE"}
         with self.assertRaises(guards.Refuse): dr._step_preview(G)
 
 class TGemini(unittest.TestCase):

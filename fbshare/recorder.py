@@ -277,7 +277,7 @@ def _tg_call(token, method, params=None, timeout=20):
 
 def telegram_find(token, chat_id, call=_tg_call):
     """telegram-test: returns (working_chat_id or None, [lines to print]).
-    1) tries the id as given, then the supergroup form (-100 prefix: the Bot API wants -1005515055082 where other tools show -5515055082);
+    1) tries the id as given, then the supergroup form (-100 prefix: the Bot API wants -1001234567890 where other tools show -1234567890);
     2) asks the bot which groups it has seen (getUpdates) and tries the only one / lists them."""
     out = []
     ok, me = call(token, "getMe")

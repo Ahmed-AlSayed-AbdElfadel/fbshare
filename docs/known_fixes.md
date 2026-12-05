@@ -19,4 +19,18 @@
 | Request coverage | 25 request numbers that had code and no test now have one. | tests/test_requests_extra.py (25 tests) |
 | Guard proof sheet | docs/guard_proof.md, one test per guard. | tests/test_guards_proof.py (15 tests) |
 
+## Copy 7 (Rio's second review, nine items)
+
+| item | change | test |
+|---|---|---|
+| 1, 2 | docs/requests_table.md and docs/manifest.md are regenerated from the real tree as the last step before zipping, and docs/selfcheck.py verifies every manifest row (size and SHA-256) against the tree. The stale root table is gone. | docs/selfcheck.py (run, exit 0) |
+| 3 | `bridge._spawn` builds only a dry argv; there is no `--live` string in bridge.py. | test_copy7.py::TBridgeSpawn |
+| 4 | The live gate needs a successful `dry_ok` dry run for every page in the session. A failed dry attempt never counts. | TDryRunGate (2 tests) |
+| 5 | A caption list is refused (`caption_must_be_a_string`), never silently reduced to its first item. | TCaptionShape |
+| 6 | The `_step_open_post` docstring now says the kind is compared and can refuse. | TCaptionShape::test_post_kind_comment... |
+| 7 | docs/launcher.md names who places the .cmd, the `certutil` hash check, and the VERSION check before and after. | docs only |
+| 8 | `py -m fbshare.main import-key --from <path>` | TKeyImport (4 tests) |
+| 9 | docs/laptop_sequence.md: one action per line with expected output and a refusal table. | docs only |
+| personal data | The real Telegram chat id is out of config.py, recorder.py and the tests. | TNoPersonalData |
+
 Nothing else changed in this copy: dry still cannot press Post, live still needs a signed single-use order, and nothing starts at boot.

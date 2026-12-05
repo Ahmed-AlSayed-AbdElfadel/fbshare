@@ -74,7 +74,7 @@ class Settings:
     bridge_max_timeout: int = 900
     recording_heartbeat_every: float = 60.0     # v3.4.0: when nothing at all went to the group for this long, send one short status line (silence = really silence)
     recording_transcript_every: float = 180.0   # seconds between transcript snapshots sent to Telegram
-    telegram_chat_id: str = "-5515055082"   # the monitoring group; the bot token is NOT here (see set-telegram-token)
+    telegram_chat_id: str = ""             # set locally in settings.json; no real id is ever shipped. The bot token is NOT here.
     dryrun_dir: str = "dryrun_shots"
     sig_tolerance: float = 28.0           # mean gray-level difference (0-255) allowed between calibration and the screen before a click
     dry_run: bool = True                   # stop before the final Post click

@@ -124,16 +124,23 @@ def _store(root):
     return storemod.Store(os.path.join(root, "fbshare.sqlite"))
 
 
-def _prior_dry_run(root):
+def _prior_dry_run(root, pages=None):
+    """How many SUCCESSFUL dry runs exist, overall or for the given pages. A failed dry attempt never counts:
+    the live gate must see a dry run that actually reached the preview screen for that post."""
     try:
         st = _store(root)
-        row = st.db.execute("SELECT COUNT(*) FROM attempts WHERE mode <> 'live'").fetchone()
+        if pages:
+            q = ("SELECT COUNT(*) FROM attempts WHERE result='dry_ok' AND mode<>'live' AND page IN (%s)"
+                 % ",".join("?" * len(pages)))
+            row = st.db.execute(q, tuple(pages)).fetchone()
+        else:
+            row = st.db.execute("SELECT COUNT(*) FROM attempts WHERE result='dry_ok' AND mode<>'live'").fetchone()
         return int(row[0]) if row else 0
     except Exception:
         return 0
 
 
-def _live_gate(root, order_path, models_ok):
+def _live_gate(root, order_path, models_ok, pages=None, consume=True):
     """Check the order, the prior dry run and the vision model, and only then burn the order.
     The order is still single-use and is spent before the first click; a failed model check must not spend it."""
     try:
@@ -142,9 +149,14 @@ def _live_gate(root, order_path, models_ok):
         return None, e.why
     if _prior_dry_run(root) == 0:
         return None, "dry_run_required"
+    if pages:
+        missing = sorted(p for p in pages if _prior_dry_run(root, [p]) == 0)
+        if missing:
+            return None, "dry_run_required_for_page:" + ",".join(missing)
     if not models_ok:
         return None, "vision_model_unavailable"
-    orderfile.consume(root, order)
+    if consume:
+        orderfile.consume(root, order)                  # burned here, before the first click
     return order, ""
 
 
@@ -165,7 +177,7 @@ def cmd_run(args):
             return 2
         from . import gemini as _gemini
         chk = _gemini.check_models(cfg)                     # read-only, before the order is spent
-        order, why = _live_gate(root, args.order, chk["ok"])
+        order, why = _live_gate(root, args.order, chk["ok"], consume=False)
         if order is None:
             say("REFUSED: " + why)
             if not chk["ok"]:
@@ -173,9 +185,21 @@ def cmd_run(args):
                     say("  " + r["model"] + ": " + (r["reply"] or r["error"]))
                 say("  check with: py -m fbshare.main models-check")
             return 2
-        say("live order %s accepted for %s, expires %s" % (order["id"], order["run_for"], time.strftime("%H:%M", time.localtime(order["exp"]))))
     else:
         say("DRY RUN: every step is done except Post. Nothing is published.")
+
+    st = _store(root)
+    groups = st.due_groups(limit=args.groups or cfg.get("session_groups", [5, 9])[1])
+    if not groups:
+        say("no groups to work on. import groups first: py -m fbshare.main groups groups.csv")
+        return 1
+    if mode == "live":
+        pages = sorted({(g.get("page") or "") for g in groups})
+        order, why = _live_gate(root, args.order, chk["ok"], pages=pages)      # per-page dry run, then burn
+        if order is None:
+            say("REFUSED: " + why)
+            return 2
+        say("live order %s accepted for %s, expires %s" % (order["id"], order["run_for"], time.strftime("%H:%M", time.localtime(order["exp"]))))
 
     from . import chrome, capture, driver, gemini, winmouse
     from .vision import Vision
@@ -204,11 +228,6 @@ def cmd_run(args):
     d = driver.Driver(root, cfg, mode, order=order, vision=vision, store=None, log=on_event,
                       run_id=os.path.basename(log_path), rng=rng, browser=br)
     d.log("start", "dry" if mode != "live" else "live", version=pkg_version())
-    st = _store(root)
-    groups = st.due_groups(limit=args.groups or cfg.get("session_groups", [5, 9])[1])
-    if not groups:
-        say("no groups to work on. import groups first: py -m fbshare.main groups groups.csv")
-        return 1
     say("%d groups this session" % len(groups))
     summary = machine.run_session(d, st, groups, mode, os.path.basename(log_path), resume=driver.load_resume(root))
     chat = status.AppendLog(os.path.join(os.path.dirname(log_path), "gemini_chat-%s.jsonl" % os.path.basename(log_path)))
@@ -362,6 +381,24 @@ def cmd_screen_test(args):
     return 0 if rec["all_pass"] else 1
 
 
+def cmd_import_key(args):
+    """Copies the Gemini key out of the existing 3.4.2 install into the 4.0.0 store. The key is never printed."""
+    root = root_dir()
+    from . import keyimport
+    src = args.source or keyimport.default_source()
+    try:
+        res = keyimport.import_key(src)
+    except keyimport.KeyImportError as e:
+        say("REFUSED: " + e.why + " (source: " + src + ")")
+        if e.why == "source_not_found":
+            say("the 3.4.2 key file is normally %USERPROFILE%\\.fbshare_gemini.key")
+        return 2
+    say("key imported from %s (%s, %d characters). It is stored encrypted for this Windows user and is not printed."
+        % (res["source"], res["kind"], res["chars"]))
+    say("check it with: py -m fbshare.main models-check")
+    return 0
+
+
 def cmd_rollback(args):
     """List backups, or restore one (with a snapshot first, so the rollback itself can be undone)."""
     root = root_dir()
@@ -420,6 +457,7 @@ def build_parser():
     rb = sub.add_parser("rollback"); rb.add_argument("--list", action="store_true")
     rb.add_argument("--restore"); rb.add_argument("--dry-run", action="store_true")
     sub.add_parser("models-check")
+    ik = sub.add_parser("import-key"); ik.add_argument("--from", dest="source", default=None)
     sc = sub.add_parser("screen-cases"); sc.add_argument("--dir", default="screen_cases")
     sub.add_parser("preflight")
     st = sub.add_parser("screen-test"); st.add_argument("--dir", default="screen_cases"); st.add_argument("--min", type=int, default=20)
@@ -433,7 +471,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     fn = {"version": cmd_version, "doctor": cmd_doctor, "audit": cmd_audit, "set-key": cmd_set_key,
           "groups": cmd_groups, "run": cmd_run, "update": cmd_update, "bridge": cmd_bridge,
-          "calibrate": cmd_calibrate, "remove-startup": cmd_remove_startup, "rollback": cmd_rollback, "set-cmd-key": cmd_set_cmd_key, "models-check": cmd_models_check, "login": cmd_login, "screen-test": cmd_screen_test, "preflight": cmd_preflight, "screen-cases": cmd_screen_cases,
+          "calibrate": cmd_calibrate, "remove-startup": cmd_remove_startup, "rollback": cmd_rollback, "set-cmd-key": cmd_set_cmd_key, "models-check": cmd_models_check, "import-key": cmd_import_key, "login": cmd_login, "screen-test": cmd_screen_test, "preflight": cmd_preflight, "screen-cases": cmd_screen_cases,
           "dry-windows": cmd_dry_windows}.get(args.cmd)
     if fn is None:
         build_parser().print_help()

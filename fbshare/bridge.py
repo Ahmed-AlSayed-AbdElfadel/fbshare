@@ -435,8 +435,10 @@ class Bridge:
             updater.local_version(self.root), self.now() - self.t0, self.state.get("last_id", 0), pids or "none", newest or "-",
             os.path.exists(os.path.join(self.root, "autostart_live.flag")))), False
 
-    def _spawn(self, live):
-        argv = [sys.executable, "-m", "fbshare.main", "run"] + (["--live"] if live else [])
+    def _spawn(self, live=False):
+        """Always a dry run. No live command line is built in this process: a live run needs the signed order file on
+        the laptop, typed by the owner in the CLI (Rio's item 3: a dead branch that builds a live argv is a latent path)."""
+        argv = [sys.executable, "-m", "fbshare.main", "run"]
         os.makedirs(os.path.join(self.root, "logs"), exist_ok=True)
         out = open(os.path.join(self.root, "logs", "bridge_fbshare.out"), "ab")
         p = subprocess.Popen(argv, cwd=self.root, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -449,10 +451,10 @@ class Bridge:
             return 2, "refused: 4.0.0 never starts a live run from a remote command; live needs a signed single-use order file on the laptop", False
         if self.pids():
             return 1, "already running: %s" % self.pids(), False
-        pid = self.spawn(live)
-        self.state["last_live"] = live
+        pid = self.spawn(False)
+        self.state["last_live"] = False
         self._save()
-        return 0, "started fbshare run%s (pid %s)" % (" --live" if live else " (dry)", pid), False
+        return 0, "started fbshare dry run (pid %s)" % (pid,), False
 
     def do_stop(self, a, tmo):
         ps = self.pids()
@@ -470,7 +472,7 @@ class Bridge:
         return (0 if not left else 1), "; ".join(msgs) + (" | still running: %s" % left if left else ""), False
 
     def do_restart(self, a, tmo):
-        live = a.get("live", self.state.get("last_live", False))
+        live = False
         code, out, _ = self.do_stop({}, tmo)
         if code != 0:
             return code, out, False

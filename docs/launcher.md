@@ -1,12 +1,23 @@
 # Backup-first launcher (fbshare_update_to_4.cmd)
 
 The updater installs only `fbshare/*.py`, `tests/*.py`, `VERSION`, `README.md`, `config.example.json` and `.gitignore`.
-It never ships a `.cmd`, so this file is placed in the folder by hand.
+It never ships a `.cmd`, so this file is placed by hand.
+
+Who places it: Ahmed, by hand, in the program folder, after Rio approves the release and Main hands him the file.
+Nobody else writes into that folder, and the program never downloads a `.cmd`.
+
+How its version is checked before it is used:
+1. The file name carries the target major version: `fbshare_update_to_4.cmd`.
+2. Hash it and compare with this line: `certutil -hashfile fbshare_update_to_4.cmd SHA256` must print
+   `fedbed87eae81c9aca013b474e70c979f666f41009aa899342ad02166b84f015`.
+3. It prints the old `VERSION` it read and the backup folder it created, and it stops before the update if the
+   backup copy is missing `fbshare\main.py`.
+4. After it finishes, `py -m fbshare.main version` must print `fbshare 4.0.0`.
 
 What it does, in order:
 1. `backups\<stamp>-v<old VERSION>\` - a full copy of `fbshare\`, `tests\`, `VERSION`, `README.md`,
    `config.example.json`, `.gitignore`, and, when present, `config.json`, `calibration.json`, `fbshare.sqlite`.
-   The `logs\` folder is left where it is: it is append-only history and is never overwritten by an update.
+   `logs\` is not copied and not overwritten: it is append-only history.
 2. If the copy is missing `fbshare\main.py`, it stops and the update does not start.
 3. `py -m fbshare.main update` - the signed in-place update.
 4. `py -m fbshare.main remove-startup` - deletes the old 3.x startup scripts.

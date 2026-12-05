@@ -100,7 +100,7 @@ class TLivePathGuards(unittest.TestCase):
             if not f.endswith(".py"): continue
             for n, line in enumerate(open(os.path.join(base, f), encoding="utf-8"), 1):
                 if '"--live"' in line or "'--live'" in line: hits.setdefault(f, []).append(n)
-        self.assertEqual(set(hits), {"main.py", "bridge.py"})
+        self.assertEqual(set(hits), {"main.py"})          # copy 7: bridge.py no longer builds a live argv at all
         self.assertEqual(len(hits["main.py"]), 1)                     # one parser entry in the CLI
         parser = M.build_parser()
         subs = [a for a in parser._actions if a.__class__.__name__ == "_SubParsersAction"][0]

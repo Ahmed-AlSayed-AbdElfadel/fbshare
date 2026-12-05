@@ -10,6 +10,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COUNT_WORDS = ("windows", "groups", "screens", "items", "seconds", "tests", "calls", "shots", "post", "posts",
                "pages", "days", "pixels", "px", "mb", "min", "s")
 COMMIT = "(filled by whoever pushes this copy)"
+RUNTIME = {"fbshare.sqlite", "calibration.json", "config.json", "settings.json", "live_order.json",
+           "bridge_state.json", "cmd_key.pub", "update_key.pub", "order_key.pub", "groups.csv"}
 
 
 def tests_by_request():
@@ -83,22 +85,25 @@ def sha256(path):
 
 
 def manifest():
-    lines = ["# File manifest - fbshare 4.0.0, review copy 6", "",
+    lines = ["# File manifest - fbshare 4.0.0, review copy 7", "",
              "Commit: " + COMMIT + " (the hash of the pushed commit, added by whoever pushes this copy).", "",
-             "Every shipped file with its SHA-256. RELEASE.sig covers the installable files (fbshare/*.py, tests/*.py,",
-             "VERSION, README.md, config.example.json, .gitignore); the hashes here let Rio check the copy he reads", "",
+             "Every shipped file with its SHA-256, one row per real file in the tree. This file itself is not listed:",
+             "its own hash cannot be inside itself. RELEASE.sig covers the installable files (fbshare/*.py, tests/*.py,",
+             "VERSION, README.md, config.example.json, .gitignore).", "",
              "| file | bytes | sha256 |", "|---|---|---|"]
     total = 0
     for base, dirs, files in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in ("__pycache__", "logs", "backups", "anchors", "screen_cases", ".git")]
         for f in sorted(files):
             p = os.path.join(base, f)
-            rel = os.path.relpath(p, ROOT)
-            if rel.startswith("logs" + os.sep) or rel.startswith("backups" + os.sep):
+            rel = os.path.relpath(p, ROOT).replace(os.sep, "/")
+            if rel.startswith("logs/") or rel.startswith("backups/") or rel == "docs/manifest.md":
+                continue
+            if rel in RUNTIME or rel.startswith("anchors/") or rel.startswith("dryrun_shots/"):
                 continue
             total += 1
             lines.append("| %s | %d | %s |" % (rel, os.path.getsize(p), sha256(p)))
-    lines.insert(4, "%d files." % total)
+    lines.insert(6, "%d files." % total)
     path = os.path.join(ROOT, "docs", "manifest.md")
     open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     return path, total
@@ -107,5 +112,5 @@ def manifest():
 if __name__ == "__main__":
     p1, n = requests_table()
     p2, total = manifest()
-    print("wrote %s (logic done %d/157)" % (p1, n))
+    print("wrote %s (logic done %d/157, %d bytes, sha256 %s)" % (p1, n, os.path.getsize(p1), sha256(p1)))
     print("wrote %s (%d files)" % (p2, total))

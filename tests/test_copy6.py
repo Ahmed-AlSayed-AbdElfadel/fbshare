@@ -50,7 +50,7 @@ def make_driver(post_kind_cfg=None, cal_kind="normal", observed="normal", captio
     cal = anchors.empty({"w": 400, "h": 300}); cal["post_kind"] = cal_kind
     for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
     anchors.save(os.path.join(root, "calibration.json"), cal)
-    cfg = dict(appsettings.DEFAULTS); cfg["captions"] = captions or {"mybag": ["hello"]}
+    cfg = dict(appsettings.DEFAULTS); cfg["captions"] = captions or {"mybag": "hello"}
     if post_kind_cfg: cfg["post_kind"] = post_kind_cfg
     def fake(m, s, a, t, to):
         return json.dumps({"element": observed if "reel" in t else "x", "x": 100, "y": 75, "confidence": 0.9, "match": True})

@@ -178,8 +178,8 @@ class Driver:
         return ""
 
     def _step_open_post(self, group):
-        """Read-only first: what kind of post is on screen? Recorded as evidence (reel vs normal), never used to
-        change a click, because which kind My Bag publishes is Ahmed's/Rio's call, not a guess of mine."""
+        """Read-only first: what kind of post is on screen? Recorded as evidence, then compared with the kind configured
+        for this page and the kind this calibration was made for. A mismatch refuses the group before any click."""
         try:
             img = self.screen.grab()
             kind = self._read_text(img, (0, 0, max(8, img.size[0] // 3), max(8, img.size[1] // 3)),
@@ -242,7 +242,7 @@ class Driver:
             raise guards.Refuse("no_captions_configured")
         v = caps.get(page)
         if isinstance(v, list):
-            v = v[0] if v else ""
+            raise guards.Refuse("caption_must_be_a_string:" + page)      # a list is a config error, not "take the first"
         text = v.strip() if isinstance(v, str) else ""
         if not text:
             raise guards.Refuse("caption_missing:" + page)

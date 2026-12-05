@@ -206,7 +206,7 @@ class TReq128(unittest.TestCase):
     def test_req128_chat_id_comes_from_settings(self):
         from fbshare import monitor
         self.assertFalse(monitor.Monitor(cfg(), chat_id="", token="t").active)
-        self.assertTrue(monitor.Monitor(cfg(), chat_id="-5515055082", token="t").active)
+        self.assertTrue(monitor.Monitor(cfg(), chat_id="-1009999999999", token="t").active)
 
 class TReq137(unittest.TestCase):
     def test_req137_every_result_is_recorded_with_its_mode(self):
