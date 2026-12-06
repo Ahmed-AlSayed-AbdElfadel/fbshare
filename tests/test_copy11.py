@@ -71,7 +71,7 @@ class Env:
     def __init__(self):
         self.logs, self.calls, self.alerts = [], [], []
 
-    def wait_loaded(self):
+    def wait_loaded(self, step=""):
         pass
 
     def do(self, step, gr):

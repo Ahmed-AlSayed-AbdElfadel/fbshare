@@ -32,7 +32,10 @@ verified against one screenshot. Open each screen as the check prompts; a contro
 own screen, `MISMATCH` when it does not, and `NOT_ON_SCREEN` when that screen was never opened. The first group row is
 the exception: it shows whichever group is in it, so it is reported as `OK first_result (row shape; the name is read at
 run time)` when the box holds a rendered row, and `MISMATCH first_result row_not_rendered...` when the box is empty (it refuses only an empty or solid-filled box, never a short name). That
-answer does not depend on the search term, so you can run the check again with another group name and get the same line. It passes when geometry
+answer does not depend on the search term, so you can run the check again with another group name and get the same line.
+Each control is also grabbed twice, 1.2 s apart, and compared with itself: a box that moved between the two grabs
+prints `UNSTABLE <control>` and the check fails, because a box sitting on a playing video or an animating area can
+never be an anchor. Point that box at the control only and run the check again. It passes when geometry
 is fine, at least one control was checked, and none mismatched. The post link you calibrate on is the same one the run
 opens: `post_urls` in `config.json`. Two forms are accepted there, a reel as
 `https://www.facebook.com/reel/<reel id>` and a normal post as `https://www.facebook.com/<page>/posts/<post id>`; a

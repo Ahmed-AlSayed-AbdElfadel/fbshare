@@ -52,7 +52,10 @@ Three things must be true before step 10, because the calibration is drawn on on
     sit on three different screens, so this walks them the same way the calibration does. One line reads
     `OK first_result (row shape; the name is read at run time)`: the group row shows whichever group is in it, so the
     check only refuses an empty box, not its pixels or its richness, so the same line comes back for any name you type,
-    a short one and a long one alike. Typing a second
+    a short one and a long one alike. Each control is also grabbed twice 1.2 s apart: `UNSTABLE <control>` means that
+    box moved between the two grabs (it sits on a video or an animating area), and the check fails until you point it
+    at the control only. A box like that passes a single grab and then stops every group, which is exactly what
+    happened on the first dry run. Typing a second
     group name and running the check again gives the same line, which is worth doing once.
 12. `copy config.example.json config.json`
 13. `notepad config.json`

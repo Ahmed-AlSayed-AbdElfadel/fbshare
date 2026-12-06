@@ -329,7 +329,7 @@ class TFixes(unittest.TestCase):
         st = Store(); st.import_rows("mybag", [{"group_id": "1000000", "name": "g", "url": "https://www.facebook.com/groups/1000000"}], ("mybag",))
         calls = []
         class E:
-            def wait_loaded(s): return None
+            def wait_loaded(s, step=""): return None
             def do(s, step, g):
                 calls.append(step)
                 return {"result": "posted"} if step == "verify_result" else {"name_matches": True}

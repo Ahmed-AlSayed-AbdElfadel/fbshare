@@ -20,6 +20,35 @@ def _refuse_from_anchor(e):
     return guards.Refuse(e.why)
 
 
+# The stability check samples one screen, not the whole desktop (copy 16). It used to sample every calibrated box on
+# every screen, so on the post screen the dialog and composer boxes were compared against whatever the post page had at
+# those pixels: on a reel that is a playing video, the pixels change every frame, and `wait_loaded` stopped every group
+# with `screen_not_stable` before the first click. Ahmed's own measurement, max pixel difference between shots taken
+# seconds apart: share_button [0,0], share_dialog [0,0], search_field [131,161], first_result [154,142],
+# caption_box [151,144], post_button [24,56]. Only the Share button is on the post screen.
+#
+# The set is derived from the screen each control lives on (the same three screens the calibration walks) and from the
+# control the step acts on, not from a guess about which screen happens to be up: a UI without a chip or a Next button
+# (Ahmed's) acts on nothing in `confirm_group`, so that step has nothing to settle.
+SCREEN_OF = {
+    "share_button": "post",
+    "share_dialog": "dialog", "search_field": "dialog", "first_result": "dialog",
+    "chip": "dialog", "next_button": "dialog",
+    "caption_box": "composer", "post_button": "composer",
+}
+STEP_TARGETS = {
+    "open_page": (),                                  # navigates only: it clicks nothing
+    "open_post": ("share_button",),
+    "share_button": ("share_dialog",),
+    "share_dialog": ("search_field",),
+    "select_group": ("first_result",),
+    "confirm_group": ("chip", "next_button"),
+    "preview": ("caption_box",),
+    "post_click": ("post_button",),
+    "verify_result": ("post_button",),
+}
+
+
 class DriverError(Exception):
     def __init__(self, why):
         super().__init__(why)
@@ -105,24 +134,44 @@ class Driver:
             del allcp[str(gid)]
             save_checkpoint(path, allcp)
 
-    def _work_signature(self, img):
-        """Only the calibrated control regions, so a playing video elsewhere cannot count as change (req 155-157)."""
+    def stability_items(self, step=""):
+        """The calibrated controls of the screen `step` acts on (copy 16): the screen of the control the step uses, and
+        nothing from the other two. A step that acts on nothing (a UI with no chip and no Next) has nothing to settle.
+        A step this table does not know falls back to every calibrated control, the stricter check, so a new step can
+        never be sampled loosely by accident."""
+        targets = STEP_TARGETS.get(step) if step else None
+        items = (self._calibration().get("items") or {})
+        if targets is None:
+            return tuple(n for n in sorted(items) if self._item_box(n) is not None)
+        present = [t for t in targets if self._item_box(t) is not None]
+        if not present:
+            return ()                     # the step acts on nothing here: no chip, no Next, nothing to settle
+        screens = {SCREEN_OF[t] for t in present if t in SCREEN_OF}
+        return tuple(n for n in sorted(items) if SCREEN_OF.get(n) in screens)
+
+    def _work_signature(self, img, names=None):
+        """Only the given control regions, so a playing video elsewhere cannot count as change (req 155-157)."""
         cal = self._calibration()
         parts = []
-        for name in sorted(cal["items"]):
-            box = cal["items"][name]["box"]
-            if anchors.box_ok(box, img.size):
+        for name in (sorted(cal["items"]) if names is None else names):
+            box = (cal["items"].get(name) or {}).get("box")
+            if box and anchors.box_ok(box, img.size):
                 parts.append(imagelogic.signature(img.crop(tuple(box))))
         if not parts:
             raise guards.Refuse("calibration_empty")
         return b"|".join(parts)
 
-    def wait_loaded(self):
-        """True when the controls stop changing. False means the screen never settled; the caller stops the group."""
+    def wait_loaded(self, step=""):
+        """True when the controls of the screen `step` acts on stop changing. False means that screen never settled;
+        the caller stops the group. `step` decides which controls are compared: see SCREEN_OF and STEP_TARGETS. A step
+        that acts on nothing (`open_page` navigates; `confirm_group` on a UI with no chip and no Next) returns True."""
+        names = self.stability_items(step)
+        if not names:
+            return True
         prev = None
         for _ in range(3):
             try:
-                sig = self._work_signature(self.screen.grab())
+                sig = self._work_signature(self.screen.grab(), names)
             except anchors.AnchorError as e:
                 raise guards.Refuse(e.why)
             if prev is not None and imagelogic.sig_close(prev, sig):

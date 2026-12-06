@@ -6,7 +6,7 @@ from fbshare.store import Store
 class Env:
     def __init__(self, script=None, name_ok=True):
         self.script = script or {}; self.calls = []; self.slept = []; self.logs = []; self.alerts = []; self.cp = []; self.name_ok = name_ok
-    def wait_loaded(self): pass
+    def wait_loaded(self, step=""): pass
     def do(self, step, g):
         self.calls.append((g["group_id"], step)); beh = self.script.get((g["group_id"], step))
         if isinstance(beh, list) and beh:

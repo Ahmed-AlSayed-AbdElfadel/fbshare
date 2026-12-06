@@ -4,7 +4,7 @@ Every later click is a random point inside its box, and the anchor must still ma
 import os
 import time
 
-from . import anchors, capture
+from . import anchors, capture, imagelogic
 
 
 # One short Arabic line per control, printed before the "press Enter" prompt, so the terminal itself says what to
@@ -59,7 +59,24 @@ def record_box(data, name, img, box):
     return anchors.record(data, name, box, img)
 
 
-def verify(root, say=print, screen=None, names=None, ask=None):
+def _motion(data, name, shot, screen, sleep, gap):
+    """Copy 16: a control whose own box changes between two grabs a moment apart cannot be used as an anchor: the box
+    is sitting on a video, on an animating area or on something that scrolls. Returns the message to print, or "" when
+    the box is still. This is the check that would have caught `share_button`'s neighbours before the first dry run:
+    `--check` used to grab once, so a box over a playing reel passed it and then stopped the run on group one."""
+    box = (data.get("items") or {}).get(name, {}).get("box")
+    if not box:
+        return ""
+    box = tuple(box)
+    sleep(gap)
+    again = screen.grab()
+    if imagelogic.sig_close(imagelogic.signature(shot.crop(box)), imagelogic.signature(again.crop(box))):
+        return ""
+    return (" (this box changed between two grabs %.1f s apart: it sits on a video or an animating area, so point the "
+            "box at the control only)" % gap)
+
+
+def verify(root, say=print, screen=None, names=None, ask=None, sleep=None, stability_gap=1.2):
     """Check-only: no clicks, nothing written. Geometry first, then one control at a time on the screen it lives on.
 
     Why it works this way: `anchors.verify` compares the stored signature at the calibrated coordinates against the
@@ -77,6 +94,7 @@ def verify(root, say=print, screen=None, names=None, ask=None):
     name is read at run time)` when a rendered row is in the box, `MISMATCH first_result row_not_rendered...` when the
     box is empty. So the check answers the same way for any search term, which is how it is run on the laptop."""
     screen = screen or capture
+    sleep = sleep or time.sleep
     capture.dpi_aware()
     if ask is None:
         def ask(_prompt=""):
@@ -95,7 +113,7 @@ def verify(root, say=print, screen=None, names=None, ask=None):
         return 1
     say("geometry: ok (%dx%d)" % (img.size[0], img.size[1]))
     todo = list(names or [n for n in anchors.ITEMS if n in data["items"]])
-    good, mismatch, not_opened = [], [], []
+    good, mismatch, not_opened, unstable = [], [], [], []
     for name in todo:
         say("")
         say(check_prompt_for(name))
@@ -107,18 +125,26 @@ def verify(root, say=print, screen=None, names=None, ask=None):
         try:
             if name in anchors.CONTENT:
                 anchors.verify_shape(data, name, shot)
-                good.append(name)
-                say("OK " + name + " (row shape; the name is read at run time)")
-                continue
-            anchors.verify(data, name, shot)
-            good.append(name)
-            say("OK " + name)
+                note = " (row shape; the name is read at run time)"
+            else:
+                anchors.verify(data, name, shot)
+                note = ""
         except anchors.AnchorError as e:
             mismatch.append(name)
             say("MISMATCH " + name + " " + e.why)
+            continue
+        moving = _motion(data, name, shot, screen, sleep, stability_gap)
+        if moving:
+            unstable.append(name)
+            say("UNSTABLE " + name + moving)
+            continue
+        good.append(name)
+        say("OK " + name + note)
     say("")
     say("checked on their own screens: %d OK, %d MISMATCH, %d NOT_ON_SCREEN (%d calibrated)" % (
         len(good), len(mismatch), len(not_opened), len(todo)))
+    if unstable:
+        say("unstable, so not usable as an anchor: " + ", ".join(unstable))
     missing = [n for n in anchors.ITEMS if n not in data["items"]]
     if missing:
         say("not calibrated (the run does not use them): " + ", ".join(missing))
@@ -127,6 +153,10 @@ def verify(root, say=print, screen=None, names=None, ask=None):
     f = report_fields(data, root)
     say("profile %s | window %s | screen %s | dpi %s | zoom %s | chrome %s | post kind %s" % (
         f["profile_path"], f["window_size"], f["screen"], f["dpi_scale"], f["zoom"], f["chrome_version"], f["post_kind"]))
+    if unstable:
+        say("check failed: " + ", ".join(unstable) + " moved between two grabs %.1f s apart (a box on a video or an "
+            "animating area; point the box at the control only, then run the check again)" % stability_gap)
+        return 1
     if mismatch:
         say("check failed: " + ", ".join(mismatch) + " did not match on their own screen (redo the calibration)")
         return 1

@@ -39,7 +39,7 @@ class TReq32(unittest.TestCase):
 class TReq33(unittest.TestCase):
     def test_req33_session_expired_aborts_the_run(self):
         class E:
-            def wait_loaded(s): return None
+            def wait_loaded(s, step=""): return None
             def do(s, step, g): return {"session_expired": True}
             def checkpoint(s, st): pass
             def sleep(s, x): pass

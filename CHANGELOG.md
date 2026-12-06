@@ -1,3 +1,16 @@
+# 4.0.0 (review copy 16)
+- The "has this screen settled" check before each step now samples ONE screen, the screen that step acts on, instead of
+  every calibrated box on the desktop. The first dry run on 15 stopped three groups with `screen_not_stable` in 12
+  seconds before any click: on the post screen the dialog and composer boxes were compared against a playing reel, so
+  their pixels changed on every grab. Measured on the laptop, max pixel difference between shots taken seconds apart:
+  share_button [0,0], share_dialog [0,0], search_field [131,161], first_result [154,142], caption_box [151,144],
+  post_button [24,56]. The set comes from `SCREEN_OF` (the screen each control lives on) and `STEP_TARGETS` (the
+  control each step acts on); a step that acts on nothing (a UI with no chip and no Next) has nothing to settle, and a
+  step nobody wrote yet falls back to every control, which is the stricter check.
+- `calibrate --check` now double-grabs each control 1.2 s apart and reports `UNSTABLE <name>` when the box moved, so a
+  box sitting on a video can no longer pass the check and then stop the run. The old check grabbed once.
+- No recalibration is needed: the calibration on the laptop is right, only the sampling was wrong.
+
 # 4.0.0 (review copy 15)
 - Evidence per group, so a reviewer can check a `dry_ok` against the picture instead of joining files later: the first
   group row is photographed just before it is clicked (`row_click`), the composer is photographed with the caption in

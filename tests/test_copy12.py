@@ -251,7 +251,7 @@ class TCalibrateCheckOnEachScreen(unittest.TestCase):
                 return Image.new("RGB", (1000, 800), (200, 200, 200))     # a different screen size
             def window_rect(self, t=None):
                 return {"left": 0, "top": 0, "width": 800, "height": 600}
-        code = calibrate.verify(root, say=said.append, screen=S2(), ask=lambda p: asked.append(p) or "")
+        code = calibrate.verify(root, say=said.append, screen=S2(), ask=lambda p: asked.append(p) or "", sleep=lambda s: None)
         self.assertEqual(code, 1)
         text = "\n".join(said)
         self.assertIn("geometry: screen_size_changed", text)
@@ -261,7 +261,7 @@ class TCalibrateCheckOnEachScreen(unittest.TestCase):
     def test_every_control_matching_on_its_own_screen_passes(self):
         root, screen, grabs = self.setup()
         said, asked = [], []
-        code = calibrate.verify(root, say=said.append, screen=screen, ask=lambda p: asked.append(p) or "")
+        code = calibrate.verify(root, say=said.append, screen=screen, ask=lambda p: asked.append(p) or "", sleep=lambda s: None)
         self.assertEqual(code, 0, "\n".join(said))
         text = "\n".join(said)
         self.assertIn("check passed", text)
@@ -272,15 +272,13 @@ class TCalibrateCheckOnEachScreen(unittest.TestCase):
     def test_a_control_that_does_not_match_on_its_own_screen_fails(self):
         root, screen, grabs = self.setup()
         alt = Image.new("RGB", (400, 300), (20, 20, 20))      # a screen the anchor cannot match on
-        state = {"n": 0}
         class S:
             def grab(self):
-                state["n"] += 1
-                return (picture() if state["n"] == 1 else alt).copy()
+                return alt.copy()                             # the same wrong screen every time: not a motion case
             def window_rect(self, t=None):
                 return None
         said = []
-        code = calibrate.verify(root, say=said.append, screen=S(), ask=lambda p: "")
+        code = calibrate.verify(root, say=said.append, screen=S(), ask=lambda p: "", sleep=lambda s: None)
         self.assertEqual(code, 1)
         text = "\n".join(said)
         self.assertIn("MISMATCH", text)
@@ -292,7 +290,7 @@ class TCalibrateCheckOnEachScreen(unittest.TestCase):
         def ask(p):
             state["n"] += 1
             return "s" if state["n"] == 2 else ""
-        code = calibrate.verify(root, say=said.append, screen=screen, ask=ask)
+        code = calibrate.verify(root, say=said.append, screen=screen, ask=ask, sleep=lambda s: None)
         text = "\n".join(said)
         self.assertIn("NOT_ON_SCREEN caption_box", text)
         self.assertIn("never opened, so not checked: caption_box", text)
@@ -301,17 +299,17 @@ class TCalibrateCheckOnEachScreen(unittest.TestCase):
     def test_skipping_every_screen_is_a_failure(self):
         root, screen, grabs = self.setup()
         said = []
-        code = calibrate.verify(root, say=said.append, screen=screen, ask=lambda p: "s")
+        code = calibrate.verify(root, say=said.append, screen=screen, ask=lambda p: "s", sleep=lambda s: None)
         self.assertEqual(code, 1)
         self.assertIn("nothing was checked", "\n".join(said))
 
     def test_each_prompt_names_the_control_and_its_screen(self):
         root, screen, grabs = self.setup()
         asked = []
-        calibrate.verify(root, say=lambda *a: None, screen=screen, ask=lambda p: asked.append(p) or "")
+        calibrate.verify(root, say=lambda *a: None, screen=screen, ask=lambda p: asked.append(p) or "", sleep=lambda s: None)
         self.assertEqual(len(asked), 2)
         said = []
-        calibrate.verify(root, say=said.append, screen=screen, ask=lambda p: "")
+        calibrate.verify(root, say=said.append, screen=screen, ask=lambda p: "", sleep=lambda s: None)
         text = "\n".join(said)
         self.assertIn("check: share_button", text)
         self.assertIn('افتح البوست نفسه في كروم', text)

@@ -15,7 +15,7 @@ class GroupStop(Exception):                   # only this group stops (req 102)
     def __init__(self, why, category): super().__init__(why); self.why, self.category = why, category
 
 def run_group(env, group, mode, state=None, order=None):
-    """env methods: do(step) -> dict(result) ; wait_loaded() ; checkpoint(state) ; screens(); sleep(s).
+    """env methods: do(step) -> dict(result) ; wait_loaded(step) ; checkpoint(state) ; screens(); sleep(s).
     `state` resumes from a saved checkpoint (req 147). Returns dict(result, category, note)."""
     st = dict(state or {"group": group["group_id"], "done": [], "retries": {}})
     seq = list(order or STEPS)
@@ -25,7 +25,7 @@ def run_group(env, group, mode, state=None, order=None):
         if step == "post_click" and mode != "live": st["done"].append(step); env.checkpoint(st); env.log(step, "skipped_dry"); continue   # req 7
         tries = 0
         while True:
-            if env.wait_loaded() is False:                                                                                  # req 101, 155-157
+            if env.wait_loaded(step) is False:                                                                                  # req 101, 155-157
                 raise GroupStop("screen_not_stable", "vision")
             try:
                 out = env.do(step, group)

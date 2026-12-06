@@ -259,7 +259,7 @@ class TRowRefusals(unittest.TestCase):
         calls = []
 
         class Env:
-            def wait_loaded(self):
+            def wait_loaded(self, step=""):
                 return True
 
             def do(self, step, group):
