@@ -22,6 +22,10 @@ They do not prove any real screen, mouse, Chrome or Gemini behaviour.
 A plain `py -m fbshare.main run` writes, under `logs/`:
 - `run-<timestamp>.jsonl`: one line per step with wall time, run id, step, note, the group id, and x/y for every click.
   The row check line carries `want` (the planned group name) next to `read_a` and `read_b`, the two vision reads.
+  A group that stops writes a `group_stop` line with the reason and the spec category, a session that aborts writes a
+  `session_abort` line the same way, and an unexpected exception writes a `crash` line with the frame that raised it,
+  so why a group stopped is in the log and not only in `attempts.note`. The `post_kind` line carries the kind that was
+  read, or `unreadable:<why>` when the kind could not be read and the group stopped instead of sharing.
 - `gemini_chat-<timestamp>.jsonl`: every vision call with model, elapsed seconds, target, confidence and decision.
 
 The `dry-windows` harness writes the same lines into `logs/drywindows/wNN/run.jsonl` and `gemini_chat.jsonl`, plus
@@ -45,6 +49,14 @@ count as a changed screen). A normal case passes when the expected answer came b
 expected box. A row case passes when two reads of the first group row give the expected guard outcome (`pass`,
 `target_mismatch`, `target_unreadable`), which is the check that decides the click. The row cases are required for the
 full 20/20: `min_cases` is 20 and the table cannot be all-pass without them.
+
+## Doctor and preflight (`py -m fbshare.main doctor`, `preflight`)
+Ten lines on Windows: python, PIL, pyautogui, pygetwindow, chrome, chrome_profile, gemini_key, calibration,
+live_order, plus `clipboard`. The clipboard line is a real round trip of both shapes the run pastes: an Arabic group
+name and a caption over 80 characters, each written and read back through the Windows clipboard, with the owner's own
+clipboard restored afterwards. The line fails when either comes back different, so a broken clipboard is caught by the
+preflight instead of in the middle of a run. `version` also prints `build: review-17`, which is how an install is
+confirmed on the laptop.
 
 ## Audit (`py -m fbshare.main audit`)
 Version file, no `autostart_live.flag`, no startup entry, no pending order, dedicated Chrome profile, calibration v2,

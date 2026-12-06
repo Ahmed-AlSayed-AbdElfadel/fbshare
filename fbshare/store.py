@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REA
   category TEXT, note TEXT, shot TEXT, run_id TEXT, mode TEXT);
 CREATE TABLE IF NOT EXISTS import_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, page TEXT, row INTEGER, what TEXT);
 """
-CATEGORIES = ("navigation", "vision", "network", "session", "group_reject")      # req 145
+CATEGORIES = ("navigation", "vision", "network", "session", "group_reject")      # req 145      # req 145
 
 def clean_name(s):
     """Req 44: strip stray lines / broken symbols, keep letters, digits, spaces and common punctuation."""

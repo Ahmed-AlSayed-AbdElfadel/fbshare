@@ -114,6 +114,8 @@ def make_driver(mode, order=None, reply=None, text="G1"):
     calls = []
     def fake(model, snap, anchor, target, timeout):
         calls.append(target)
+        if "kind of post" in target:                 # copy 17: the post kind is a question, answered in words, and
+            return json.dumps({"element": "reel", "x": 350, "y": 320, "confidence": 0.9, "match": True})   # it is not what these tests vary
         if reply: return json.dumps(reply(target))
         if "chip" in target or "row" in target:      # a text read: the chip (when the UI has one) or the group row
             return json.dumps({"element": text, "x": 350, "y": 320, "confidence": 0.9, "match": True})

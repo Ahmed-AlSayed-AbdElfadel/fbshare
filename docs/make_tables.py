@@ -10,6 +10,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COUNT_WORDS = ("windows", "groups", "screens", "items", "seconds", "tests", "calls", "shots", "post", "posts",
                "pages", "days", "pixels", "px", "mb", "min", "s")
 COMMIT = "(filled by whoever pushes this copy)"
+
+
+def copy_label():
+    """The label comes from the build marker, so a doc cannot claim an older copy than the code it describes."""
+    src = open(os.path.join(ROOT, "fbshare", "__init__.py"), encoding="utf-8").read()
+    m = re.search(r'MARKER\s*=\s*"([^"]+)"', src)
+    return (m.group(1) if m else "review-unknown").replace("review-", "review copy ")
+
+
+COPY = copy_label()
 RUNTIME = {"fbshare.sqlite", "calibration.json", "config.json", "settings.json", "live_order.json",
            "bridge_state.json", "cmd_key.pub", "update_key.pub", "order_key.pub", "groups.csv"}
 
@@ -64,7 +74,7 @@ def requests_table():
         rows.append((n, logic, "no", ", ".join(sorted(c.get(n, []))) or "-"))
     logic_done = sum(1 for r in rows if r[1] != "no simulator test")
     lines = ["# Requests table (157) - fbshare 4.0.0", "",
-             "Copy: review copy 12b. Commit: " + COMMIT, "",
+             "Copy: " + COPY + ". Commit: " + COMMIT, "",
              "Logic Done = a simulator test in this tree proves the logic. Laptop Done = a real dry window on the laptop proved it.",
              "Logic Done: %d of 157. Laptop Done: 0 of 157. Neither number is a claim about the real screen." % logic_done, "",
              "| # | Logic Done (simulator) | Laptop Done (real UI) | Code that mentions it |",
@@ -104,7 +114,7 @@ def manifest():
                 continue
             rows.append((rel, os.path.getsize(p), sha256(p)))
     rows.sort()
-    lines = ["# File manifest - fbshare 4.0.0, review copy 12b", "",
+    lines = ["# File manifest - fbshare 4.0.0, " + COPY, "",
              "Commit: " + COMMIT + " (the hash of the pushed commit, added by whoever pushes this copy).", "",
              "The tree hash is the sha256 of the %d sorted \"<sha256>  <path>\" lines below: two spaces between the" % len(rows),
              "hash and the path, one line per row, each ending with a newline, sorted by path. Recompute it from this",

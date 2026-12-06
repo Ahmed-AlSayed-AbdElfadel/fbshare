@@ -1,3 +1,32 @@
+# 4.0.0 (review copy 17)
+- The clipboard works on 64-bit Windows. `set_clipboard` called `GlobalAlloc` and `GlobalLock` through `ctypes.windll`
+  with no prototype declared, so ctypes assumed a 32-bit int for every return value and argument and truncated the
+  pointer-sized HGLOBAL; `GlobalLock` then failed on a value that was never a handle and the run died with
+  `EnvError: clipboard_lock_failed` on the first Arabic group name. All nine Win32 signatures are now declared in one
+  helper, so the handle stays 64 bits. The same truncation made `get_clipboard` return None, which is why the
+  "restore the owner's clipboard" step never restored anything.
+- A failed `SetClipboardData` frees the block instead of leaking it, and a busy clipboard is retried twice before it is
+  a failure. `doctor` now writes and reads back BOTH shapes the run pastes, an Arabic group name and a caption over 80
+  characters, through the real clipboard and fails the line if either comes back different, so the preflight proves the
+  paste path before a run instead of failing in the middle of one.
+- An unexpected exception during a step is one failed group, not a dead session: it is recorded as
+  `failed / navigation / crash:<Type>:<message>` with the frame that raised it in a `crash` log line, and the three
+  failure rule stops the session cleanly. The category stays inside the five req 145 fixes; the type is in the note.
+- `EnvError` from the mouse or the browser becomes a named refusal (`env_<why>`) that is retried twice, and a pyautogui
+  `FailSafeException` becomes `corner_stop`, which now stops the group at once instead of being retried.
+- The post kind is read as a question, not as a control. The old read went through the control protocol, which demands a
+  control's `x`, `y` and `match`; a classification has no control, so the model's `match: false` (or a confidence under
+  0.7) surfaced as `VisionStop("anchor_mismatch")` / `("low_confidence")`, the step logged `unknown:VisionStop` and
+  clicked Share anyway. `Vision.classify` asks the question in words, uses the text transport when there is one, and
+  cannot answer `anchor_mismatch`. On the calibrated reel it now answers `reel`.
+- A kind that cannot be read is now fail-closed: the step logs `post_kind unreadable:<why>` and refuses
+  `post_kind_unknown:<why>` (retried like any other refusal, twice), so a group whose kind is unknown stops instead of
+  sharing a post whose kind nobody read. `post_kind_unknown:unparsed` covers an answer that parses to nothing.
+- `group_stop` and `session_abort` are log lines now, carrying the reason, the group id and the req 145 category, so a
+  reviewer reads why a group stopped in the run log and not only in `attempts.note`.
+- `fbshare.MARKER = "review-17"` is printed by `version` as `build: review-17`, so an install is confirmable on the
+  laptop by the marker and `tests/test_copy17.py`, not by the version number alone (the version stays 4.0.0).
+
 # 4.0.0 (review copy 16)
 - The "has this screen settled" check before each step now samples ONE screen, the screen that step acts on, instead of
   every calibrated box on the desktop. The first dry run on 15 stopped three groups with `screen_not_stable` in 12

@@ -49,6 +49,18 @@ STEP_TARGETS = {
 }
 
 
+def _map_os_error(e):
+    """Copy 17: the OS-level failures that used to end the whole run with a traceback become reasons the machine
+    already knows. A pyautogui call raises FailSafeException the moment the pointer is in a screen corner, and the
+    clipboard refuses to open while another program holds it. Both are named here, so one of them costs a group at
+    worst instead of the session."""
+    if type(e).__name__ == "FailSafeException":
+        return VisionStop("corner_stop")
+    if type(e).__name__ == "EnvError":
+        return guards.Refuse("env_" + (getattr(e, "why", "") or "unknown"))
+    return e
+
+
 class DriverError(Exception):
     def __init__(self, why):
         super().__init__(why)
@@ -198,7 +210,12 @@ class Driver:
         if fn is None:
             raise DriverError("unknown_step:" + step)
         self.group = group
-        out = fn(group) or {}
+        try:
+            out = fn(group) or {}
+        except (guards.Refuse, VisionStop):
+            raise
+        except Exception as e:
+            raise _map_os_error(e)
         out.setdefault("result", "posted" if step == "verify_result" and self.mode == "live" else "")
         return out
 
@@ -277,22 +294,38 @@ class Driver:
         self.log("post_page", self.post_url(page), group=gid_of(group), page=page)
         try:
             img = self.screen.grab()
-            kind = self._read_text(img, (0, 0, max(8, img.size[0] // 3), max(8, img.size[1] // 3)),
-                                   "Is this a reel/video post or a normal photo post? Answer: reel, video or normal.",
-                                   full_screen=True)      # reads a kind, not a name: it keeps the whole screen
-            self.log("post_kind", kind[:40], group=gid_of(group))
-            seen, want = self.normalize_kind(kind), self.expected_post_kind(group)
-            if want and seen and seen != want:
-                raise guards.Refuse("post_kind_mismatch:%s!=%s" % (seen, want))       # never share the wrong kind of post
-            cal_kind = (self._calibration().get("post_kind") or "").strip().lower()
-            if want and cal_kind and cal_kind != want:
-                raise guards.Refuse("calibration_kind_mismatch:%s!=%s" % (cal_kind, want))
-        except guards.Refuse:
-            raise
+            kind = self._read_kind(img)
+        except (guards.Refuse, VisionStop) as e:
+            self._kind_unreadable(group, getattr(e, "why", type(e).__name__))
         except Exception as e:
-            self.log("post_kind", "unknown:" + type(e).__name__, group=gid_of(group))
+            self._kind_unreadable(group, type(e).__name__)
+        self.log("post_kind", kind[:40], group=gid_of(group))
+        seen, want = self.normalize_kind(kind), self.expected_post_kind(group)
+        if not seen:
+            self._kind_unreadable(group, "unparsed")                   # an answer we cannot read proves nothing
+        if want and seen != want:
+            raise guards.Refuse("post_kind_mismatch:%s!=%s" % (seen, want))       # never share the wrong kind of post
+        cal_kind = (self._calibration().get("post_kind") or "").strip().lower()
+        if want and cal_kind and cal_kind != want:
+            raise guards.Refuse("calibration_kind_mismatch:%s!=%s" % (cal_kind, want))
         self._click_item("share_button", group, "open_post")
         return {}
+
+    KIND_QUESTION = ("Which kind of post is on this screen? Answer with one word only: reel, video or normal.")
+
+    def _read_kind(self, img):
+        """Copy 17: the kind is a question, not a control search. It goes through `Vision.classify`, a text-only call,
+        because the control protocol demands an x/y and a `match` flag that a classification has neither of, and the
+        model's `match: false` there used to surface as a VisionStop that the step then swallowed. Nothing in this path
+        can answer `anchor_mismatch` any more."""
+        return self.vision.classify(img, self.KIND_QUESTION)
+
+    def _kind_unreadable(self, group, why):
+        """Copy 17: the post kind could not be read, so the group stops with `post_kind_unknown:<why>` and nothing is
+        clicked. Fail closed: a run that cannot tell what it is looking at must not share it. The log names the read
+        that failed instead of `unknown:VisionStop`."""
+        self.log("post_kind", "unreadable:" + why, group=gid_of(group))
+        raise guards.Refuse("post_kind_unknown:" + why)
 
     def _step_share_button(self, group):
         self._click_item("share_dialog", group, "share_button")
@@ -440,7 +473,7 @@ class Driver:
             raise _refuse_from_anchor(e)
         return d
 
-    def _read_text(self, img, box, what, reason="chip_region_unknown", full_screen=False):
+    def _read_text(self, img, box, what, reason="chip_region_unknown", full_screen=False, require_match=True):
         """A text read of one region. Uses vision with a text target; a low confidence stops the group (req 152).
         `reason` names the region that was missing: a row read never reports itself as a chip read.
 
@@ -452,7 +485,7 @@ class Driver:
             raise guards.Refuse(reason)
         crop = img.crop(box)
         take = self.screen.grab if full_screen else (lambda: self.screen.grab().crop(box))
-        d = self.vision.ask(img if full_screen else crop, crop, what, take_snapshot=take)
+        d = self.vision.ask(img if full_screen else crop, crop, what, take_snapshot=take, require_match=require_match)
         self.vision_calls += 1
         return d.get("element") or ""
 

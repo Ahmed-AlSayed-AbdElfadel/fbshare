@@ -1,6 +1,6 @@
 # Requests table (157) - fbshare 4.0.0
 
-Copy: review copy 12b. Commit: (filled by whoever pushes this copy)
+Copy: review copy 17. Commit: (filled by whoever pushes this copy)
 
 Logic Done = a simulator test in this tree proves the logic. Laptop Done = a real dry window on the laptop proved it.
 Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about the real screen.
@@ -38,7 +38,7 @@ Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about t
 | 29 | test_new_pieces.py::test_arabic_goes_to_clipboard_29_36, test_new_pieces.py::test_login_waits_for_the_owner_and_checks_page_29_38 | no | appsettings.py |
 | 30 | test_machine_status.py::test_prune_keeps_30_132 | no | - |
 | 31 | no simulator test | no | - |
-| 32 | test_requests_extra.py::test_req32_dedicated_profile_and_launch_args | no | chrome.py |
+| 32 | test_copy17.py::test_a_handle_above_32_bits_round_trips, test_copy17.py::test_the_handle_the_test_uses_would_be_truncated_by_a_32_bit_declaration, test_requests_extra.py::test_req32_dedicated_profile_and_launch_args | no | chrome.py |
 | 33 | test_requests_extra.py::test_req33_session_expired_aborts_the_run | no | machine.py |
 | 34 | no simulator test | no | - |
 | 35 | no simulator test | no | - |

@@ -12,3 +12,7 @@ def version(root=None):
 
 
 __version__ = version()
+
+# Copy 17: an install is confirmed by this marker plus the presence of tests/test_copy17.py, not by the version number,
+# which never changes inside 4.0.0.
+MARKER = "review-17"

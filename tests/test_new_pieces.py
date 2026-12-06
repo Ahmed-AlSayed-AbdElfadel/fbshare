@@ -282,7 +282,11 @@ def _driver(mode="dry", captions=None, order=None, unstable=False, reply=None):
         def click_at(s, x, y, rng, sleep): s.clicks.append((x, y)); return (x, y)
         def type_text(s, t): s.typed.append(t)
         def in_corner(s): return False
-    fake = reply or (lambda m, s, a, t, to: json.dumps({"element": "G1", "x": 100, "y": 75, "confidence": 0.9, "match": True}))
+    def _default_fake(m, s, a, t, to):
+        # copy 17: the post kind is a question, answered in words; everything else in these tests reads a control
+        return json.dumps({"element": "reel" if "kind of post" in t else "G1", "x": 100, "y": 75,
+                           "confidence": 0.9, "match": True})
+    fake = reply or _default_fake
     m = M()
     d = D.Driver(root, cfg, mode, order=order, vision=Vision(fake, cfg), screen=S(), mouse=m, run_id="t", sleep=lambda s: None)
     return d, m, root

@@ -91,6 +91,28 @@ class HttpVision:
         return txt
 
 
+class HttpClassify:
+    """The text-only transport (copy 17): one question about the screen, a short text answer, no coordinates. This is
+    what a "which kind of post is this" question needs; the control protocol in HttpVision demands an x/y and a match
+    flag for something that has neither."""
+
+    def __init__(self, key=None, opener=None, url=URL):
+        self.key = key
+        self.opener = opener
+        self.url = url
+
+    def _key(self):
+        if self.key:
+            return self.key
+        k = secrets_store.load_key()
+        if not k:
+            raise RuntimeError("no_gemini_key")
+        return k
+
+    def __call__(self, model, snapshot, question, timeout_s=40.0):
+        return classify(snapshot, question, model, key=self._key(), opener=self.opener, timeout_s=timeout_s)
+
+
 CHECK_PROMPT = "Answer with the single word OK and nothing else."
 
 

@@ -56,6 +56,8 @@ def build(items=("share_button", "share_dialog", "search_field", "first_result",
 
     def fake(model, snap, anchor, target, timeout):
         asks.append(target)
+        if "kind of post" in target:                  # copy 17: the post kind is a question, answered in words
+            return json.dumps({"element": "reel", "x": 100, "y": 75, "confidence": 0.9, "match": True})
         text = (answer or (lambda q: GROUP["name"]))(target)
         return json.dumps({"element": text, "x": 100, "y": 75, "confidence": 0.9, "match": True})
 

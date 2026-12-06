@@ -1,6 +1,7 @@
 """One-group share flow as a state machine (req 91-106, 137, 145-148). All side effects go through an injected `env`
 (real mouse/vision on the laptop, a simulator in tests). Dry mode never presses Post (req 7, 20, 21)."""
-import json, os
+import json
+import traceback, os
 from . import guards, planner
 from .vision import VisionStop
 
@@ -33,7 +34,7 @@ def run_group(env, group, mode, state=None, order=None):
             except (VisionStop, guards.Refuse) as e:
                 why = getattr(e, "why", str(e)); cat = "vision" if isinstance(e, VisionStop) else "navigation"
                 if why in ("anchor_mismatch", "blank_region", "caption_placeholder", "post_outside_box", "low_confidence", "chip_mismatch_A", "chip_mismatch_B", "chip_unreadable", "vision_limit",
-                        "target_mismatch", "target_unreadable", "target_region_unknown", "row_region_unknown", "row_not_rendered"):
+                        "target_mismatch", "target_unreadable", "target_region_unknown", "row_region_unknown", "row_not_rendered", "corner_stop"):
                     raise GroupStop(why, cat)                                                                              # req 102, 114, 117, 152
                 if why in ("vision_too_slow", "vision_failing"): raise Abort(why, "vision")                                 # req 120, 154
                 tries += 1
@@ -43,6 +44,10 @@ def run_group(env, group, mode, state=None, order=None):
                 tries += 1
                 if tries > MAXRETRY: raise Abort("network", "network")
                 env.sleep(BACKOFF[0] * (3 ** (tries - 1)))
+            except Exception as e:                                                                                     # req 102, copy 17
+                why = "crash:%s:%s" % (type(e).__name__, str(e)[:120])                                                 # a crash is one group, not the session
+                env.log("crash", why, group=group.get("group_id"), frame=innermost_frame(e))
+                raise GroupStop(why, "navigation")        # req 145 fixes the five categories: the type is in the note
         if out.get("unexpected_popup"): env.close_popup(); env.log(step, "popup_closed_no_action")                         # req 100
         if out.get("verification") or out.get("restriction"): raise Abort("verification_or_restriction", "session")         # req 23, 24, 143
         if out.get("session_expired"): raise Abort("session_expired", "session")                                            # req 33
@@ -71,12 +76,23 @@ def run_session(env, store, groups, mode, run_id, max_consecutive=3, resume=None
             fails = 0
             summary["ok" if r["result"] in ("dry_ok", "posted") else r["result"] if r["result"] in summary else "uncertain"] += 1
         except GroupStop as e:
+            env.log("group_stop", e.why, group=g["group_id"], category=e.category)     # copy 17: the reason is in the log
             store.record(g["group_id"], "failed", e.category, e.why, env.shot(g), run_id, mode); summary["failed"] += 1; fails += 1
             if fails >= max_consecutive: summary["aborted"] = "three_failures"; env.alert("session_stopped:three_failures"); break    # req 103
         except Abort as e:
+            env.log("session_abort", e.why, group=g["group_id"], category=e.category)
             store.record(g["group_id"], "failed", e.category, e.why, env.shot(g), run_id, mode); summary["failed"] += 1; summary["aborted"] = e.why
             env.alert("session_aborted:" + e.why); break                                                                          # req 23, 135, 143
     env.log("summary", json.dumps(summary)); return summary
+
+def innermost_frame(e):
+    """The frame that raised, as `file:line in function`, so a crash is diagnosable from the run log alone."""
+    tb = traceback.extract_tb(getattr(e, "__traceback__", None))
+    if not tb:
+        return ""
+    f = tb[-1]
+    return "%s:%d in %s" % (f.filename, f.lineno, f.name)
+
 
 def save_checkpoint(path, state):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)

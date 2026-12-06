@@ -77,10 +77,15 @@ class TPostKind(unittest.TestCase):
         d = make_driver({"mybag": "reel"}, cal_kind="normal", observed="reel")
         with self.assertRaises(guards.Refuse) as c: d._step_open_post({"group_id": "1", "page": "mybag"})
         self.assertTrue(c.exception.why.startswith("calibration_kind_mismatch"))
-    def test_unknown_observed_kind_is_logged_not_guessed(self):
+    def test_unknown_observed_kind_is_not_guessed_and_stops_the_group(self):
+        """Copy 17 moved this assertion. Before, an unreadable kind was logged and the group went on to click Share,
+        which is how the first copy 16 dry run shared a reel it had never identified. Now the group stops with
+        `post_kind_unknown:unparsed` and nothing is clicked."""
         d = make_driver({"mybag": "normal"}, observed="no idea")
-        d._step_open_post({"group_id": "1", "page": "mybag"})
-        self.assertTrue(any(e["step"] == "post_kind" for e in d.events))
+        with self.assertRaises(guards.Refuse) as c:
+            d._step_open_post({"group_id": "1", "page": "mybag"})
+        self.assertEqual(c.exception.why, "post_kind_unknown:unparsed")
+        self.assertTrue(any(e["step"] == "post_kind" and e["note"].startswith("unreadable:") for e in d.events))
 
 
 class TRollback(unittest.TestCase):

@@ -20,7 +20,7 @@ class Env:
         return out
     def checkpoint(self, st): self.cp.append(json.loads(json.dumps(st)))
     def sleep(self, s): self.slept.append(s)
-    def log(self, *a): self.logs.append(a)
+    def log(self, *a, **k): self.logs.append(a + (tuple(sorted(k.items())),))
     def close_popup(self): self.logs.append(("popup",))
     def shot(self, g): return None
     def alert(self, m): self.alerts.append(m)

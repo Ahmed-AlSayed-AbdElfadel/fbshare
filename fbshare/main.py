@@ -8,7 +8,7 @@ import random
 import sys
 import time
 
-from . import ROOT, appsettings, audit, guards, machine, orderfile, status, store as storemod
+from . import MARKER, ROOT, appsettings, audit, guards, machine, orderfile, status, store as storemod
 from . import version as pkg_version
 
 
@@ -50,6 +50,7 @@ def _load(root):
 
 def cmd_version(args):
     say("fbshare " + pkg_version())
+    say("build: " + MARKER)
     return 0
 
 
@@ -81,6 +82,12 @@ def cmd_doctor(args):
     cal = os.path.join(root, "calibration.json")
     rows.append(("calibration", "v2 present" if os.path.exists(cal) else "missing: py -m fbshare.main calibrate", os.path.exists(cal)))
     rows.append(("live_order", "no pending order (dry is the default)", not os.path.exists(os.path.join(root, "live_order.json"))))
+    if sys.platform == "win32":
+        from . import winmouse
+        clip_ok, clip_detail = winmouse.clipboard_roundtrip()
+        rows.append(("clipboard", clip_detail + " (Arabic names and captions go through it)", clip_ok))
+    else:
+        rows.append(("clipboard", "not checked (not Windows)", True))
     for name, detail, ok in rows:
         say(("OK   " if ok else "FAIL ") + name.ljust(15) + detail)
     return 0 if all(r[2] for r in rows) else 1
@@ -247,7 +254,7 @@ def cmd_run(args):
     from .vision import Vision
     capture.dpi_aware()
     rng = random.Random()
-    vision = Vision(gemini.HttpVision(), cfg)
+    vision = Vision(gemini.HttpVision(), cfg, text_call=gemini.HttpClassify())
     events = []
     log_path = os.path.join(root, "logs", "run-%s.jsonl" % time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(os.path.dirname(log_path), exist_ok=True)

@@ -19,8 +19,9 @@ def parse_reply(text):
     return d
 
 class Vision:
-    def __init__(self, call, settings, clock=time.monotonic, log=None):
+    def __init__(self, call, settings, clock=time.monotonic, log=None, text_call=None):
         self.call, self.s, self.clock = call, settings, clock
+        self.text_call = text_call            # copy 17: the text-only transport, for questions with no control
         self.log = log if log is not None else []
         self.session_calls = 0; self.day_calls = 0; self.primary_used = 0; self.slow = 0; self.errors = 0
 
@@ -29,7 +30,52 @@ class Vision:
         if self.primary_used >= lim["per_day"] * lim["base_model_switch_pct"] / 100 or self.errors >= 2: return self.s["models"]["fallback"]   # req 111
         return self.s["models"]["primary"]
 
-    def ask(self, snapshot, anchor, target, take_snapshot=None):
+    def classify(self, snapshot, question):
+        """Copy 17: one question about the screen, answered in words. No control is located, so nothing here can answer
+        `anchor_mismatch`; the only failures are a timeout, a limit or a transport error, and those stop the group.
+
+        With no `text_call` (tests, and any older transport) it falls back to the control protocol and returns the
+        `element` text, which is what a classification prompt puts its answer in."""
+        if self.text_call is None:
+            return self.ask(snapshot, snapshot, question, require_match=False).get("element", "")
+        if snapshot is None or not question:
+            raise VisionStop("missing_input")
+        lim = self.s["vision_limits"]; retried = False
+        while True:
+            if self.session_calls >= lim["per_session"] or self.day_calls >= lim["per_day"]:
+                raise VisionStop("vision_limit")
+            model = self._model(); t0 = self.clock()
+            raw = None
+            try:
+                raw = self.text_call(model, snapshot, question, self.s["vision_call_timeout_s"])
+            except TimeoutError:
+                raw = None
+            except Exception:
+                self.errors += 1
+                raw = None
+            el = self.clock() - t0
+            self.session_calls += 1; self.day_calls += 1
+            self.primary_used += model == self.s["models"]["primary"]
+            ok, stop = guards.vision_call_ok(el, self.slow)
+            self.log.append({"model": model, "elapsed_s": round(el, 3), "target": question[:60], "ok": ok})
+            if not ok:
+                self.slow += 1
+                if stop:
+                    raise VisionStop("vision_too_slow")
+                raw = None
+            if raw is None:
+                self.errors += 1
+                if self.errors >= 4:
+                    raise VisionStop("vision_failing")
+                if not retried:
+                    retried = True
+                    continue
+                raise VisionStop("vision_no_answer")
+            self.errors = max(0, self.errors - 1) if ok else self.errors
+            self.log[-1]["answer"] = str(raw)[:60]
+            return str(raw)
+
+    def ask(self, snapshot, anchor, target, take_snapshot=None, require_match=True):
         """snapshot/anchor/target are all three required (req 112). One retake max on low confidence (114/151). Returns dict or raises VisionStop."""
         if snapshot is None or anchor is None or not target: raise VisionStop("missing_input")          # req 112, 115
         lim = self.s["vision_limits"]; retried = False
@@ -56,7 +102,10 @@ class Vision:
             d = parse_reply(raw)
             gate = guards.conf_gate(d["confidence"], retried)
             self.log[-1].update({"conf": d["confidence"], "match": d["match"], "decision": gate})              # req 118
-            if not d["match"]: raise VisionStop("anchor_mismatch")                                           # req 109, 117
+            # req 109, 117. `require_match=False` is for a question about what is on the screen (copy 17): a
+            # classification has no control to locate, so the model's `match` field says nothing there and must not
+            # stop the group.
+            if require_match and not d["match"]: raise VisionStop("anchor_mismatch")
             if gate == "ok": return d
             if gate == "stop": raise VisionStop("low_confidence")
             retried = True; snapshot = take_snapshot() if take_snapshot else snapshot
