@@ -28,6 +28,26 @@ def prompt_for(name):
     return ("control: " + name + "  -  " + ar) if ar else ("control: " + name)
 
 
+# The screen each control lives on, for `calibrate --check`. The anchor check compares the stored signature at the
+# calibrated coordinates against the current screen; it does not search. The controls sit on three different screens,
+# so each one can only be checked while its own screen is open.
+SCREEN_AR = {
+    "share_button": 'افتح البوست نفسه في كروم (البوست اللي هيتشارك)',
+    "share_dialog": 'من البوست اضغط "مشاركة" لحد ما شاشة "مشاركة في مجموعة" تفتح',
+    "search_field": 'سيب شاشة "مشاركة في مجموعة" مفتوحة',
+    "first_result": 'اكتب اسم أي جروب في خانة البحث لحد ما القايمة تبان تحتها',
+    "chip": 'اختار الجروب، لو فيه شريحة اسمها',
+    "next_button": 'نفس الشاشة، لو فيه زر "التالي"',
+    "caption_box": 'كمّل لحد شاشة "إنشاء منشور"',
+    "post_button": 'سيب شاشة "إنشاء منشور" مفتوحة',
+}
+
+
+def check_prompt_for(name):
+    ar = SCREEN_AR.get(name)
+    return ("check: " + name + "  -  " + ar) if ar else ("check: " + name)
+
+
 def _wait(seconds, sleep, say, what):
     say("  " + what + " (%d s)" % seconds)
     for i in range(int(seconds), 0, -1):
@@ -39,10 +59,23 @@ def record_box(data, name, img, box):
     return anchors.record(data, name, box, img)
 
 
-def verify(root, say=print, screen=None, names=None):
-    """Check-only: does every calibrated anchor still match the live screen? No clicks, nothing written."""
+def verify(root, say=print, screen=None, names=None, ask=None):
+    """Check-only: no clicks, nothing written. Geometry first, then one control at a time on the screen it lives on.
+
+    Why it works this way: `anchors.verify` compares the stored signature at the calibrated coordinates against the
+    current screen; it does not search. The controls sit on three different screens (the post, the share dialog, the
+    composer), so checking all of them against one screenshot can never pass: by the time the check runs, the dialogs
+    are closed. Geometry is still the early warning for `screen_size_changed` and `chrome_window_moved` and must pass
+    before anything else is checked. Each control then gets its own screen, opened by the owner as the check prompts
+    (the same walk `calibrate` does): OK when its anchor matches there, MISMATCH when it does not match on its own
+    screen, NOT_ON_SCREEN when that screen was never opened.
+
+    Pass = geometry fine, at least one control checked, and none mismatched on its own screen."""
     screen = screen or capture
     capture.dpi_aware()
+    if ask is None:
+        def ask(_prompt=""):
+            return ""                                   # non-interactive (tests, a piped run): walk straight through
     path = os.path.join(root, "calibration.json")
     try:
         data = anchors.load(path)
@@ -52,24 +85,46 @@ def verify(root, say=print, screen=None, names=None):
     img = screen.grab()
     ok, why = anchors.geometry_ok(data, img.size, screen.window_rect("facebook") if hasattr(screen, "window_rect") else None)
     if not ok:
-        say("geometry: " + why + " (redo the calibration)")
-    bad = []
-    for name in (names or [n for n in anchors.ITEMS if n in data["items"]]):
+        say("geometry: " + why + " (maximize Chrome on the laptop screen, keep the monitors as they were, then repeat this check)")
+        say("geometry failed: the per-control check was not run")
+        return 1
+    say("geometry: ok (%dx%d)" % (img.size[0], img.size[1]))
+    todo = list(names or [n for n in anchors.ITEMS if n in data["items"]])
+    good, mismatch, not_opened = [], [], []
+    for name in todo:
+        say("")
+        say(check_prompt_for(name))
+        if (ask("press Enter when that screen is on (s = that screen was never opened): ") or "").strip().lower() == "s":
+            not_opened.append(name)
+            say("NOT_ON_SCREEN " + name)
+            continue
+        shot = screen.grab()
         try:
-            anchors.verify(data, name, img)
-            say("OK   " + name)
+            anchors.verify(data, name, shot)
+            good.append(name)
+            say("OK " + name)
         except anchors.AnchorError as e:
-            bad.append(name)
-            say("FAIL " + name + " " + e.why)
+            mismatch.append(name)
+            say("MISMATCH " + name + " " + e.why)
     say("")
-    say("anchors ok: %d/%d" % (len((names or data["items"])) - len(bad), len(names or data["items"])))
+    say("checked on their own screens: %d OK, %d MISMATCH, %d NOT_ON_SCREEN (%d calibrated)" % (
+        len(good), len(mismatch), len(not_opened), len(todo)))
     missing = [n for n in anchors.ITEMS if n not in data["items"]]
     if missing:
         say("not calibrated (the run does not use them): " + ", ".join(missing))
+    if not_opened:
+        say("never opened, so not checked: " + ", ".join(not_opened))
     f = report_fields(data, root)
     say("profile %s | window %s | screen %s | dpi %s | zoom %s | chrome %s | post kind %s" % (
         f["profile_path"], f["window_size"], f["screen"], f["dpi_scale"], f["zoom"], f["chrome_version"], f["post_kind"]))
-    return 0 if (ok and not bad) else 1
+    if mismatch:
+        say("check failed: " + ", ".join(mismatch) + " did not match on their own screen (redo the calibration)")
+        return 1
+    if not good:
+        say("check failed: nothing was checked (every screen was skipped)")
+        return 1
+    say("check passed")
+    return 0
 
 
 def report_fields(data, root, cfg=None):

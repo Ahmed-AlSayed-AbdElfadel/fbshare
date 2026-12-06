@@ -143,6 +143,22 @@ def cmd_import_342(args):
     return 0
 
 
+def post_urls_gate(cfg, groups, say=print):
+    """Req 91: every page in this session needs a usable post URL before anything starts. Nothing is opened, no window
+    is touched, and the refusal names the page and the reason. Returns (ok, why)."""
+    from . import posturl
+    pages = sorted({(g.get("page") or "").strip() for g in groups if (g.get("page") or "").strip()})
+    _good, bad = posturl.check_pages(cfg, pages)
+    if not bad:
+        return True, ""
+    for page, why in bad:
+        say("  page %s: %s" % (page, why))
+    reason = bad[0][1] + (":" + bad[0][0] if bad[0][0] else "")
+    say("REFUSED: " + reason + " (config.json post_urls)")
+    say("nothing started: no window was touched")
+    return False, reason
+
+
 def _store(root):
     return storemod.Store(os.path.join(root, "fbshare.sqlite"))
 
@@ -216,6 +232,9 @@ def cmd_run(args):
     if not groups:
         say("no groups to work on. import groups first: py -m fbshare.main groups groups.csv")
         return 1
+    ok, why = post_urls_gate(cfg, groups, say)                      # req 91, before any window is touched
+    if not ok:
+        return 2
     if mode == "live":
         pages = sorted({(g.get("page") or "") for g in groups})
         order, why = _live_gate(root, args.order, chk["ok"], pages=pages)      # per-page dry run, then burn
@@ -345,6 +364,9 @@ def cmd_dry_windows(args):
         groups = st.due_groups(limit=args.groups)
         if not groups:
             return {"ok": 0, "failed": 0, "aborted": "no_groups", "run_id": run_id}
+        ok, why = post_urls_gate(cfg, groups, say)                  # req 91: same gate, same reasons
+        if not ok:
+            return {"ok": 0, "failed": 0, "aborted": why, "run_id": run_id}
         before = len(vision.log)
         summary = machine.run_session(d, st, groups, "dry", run_id, resume=driver.load_resume(root))
         chat = status.AppendLog(os.path.join(folder, "gemini_chat.jsonl"))
@@ -459,7 +481,7 @@ def cmd_calibrate(args):
     from . import capture, calibrate
     capture.dpi_aware()
     if args.check:
-        return calibrate.verify(root, say)
+        return calibrate.verify(root, say, ask=input)
     return calibrate.run(root, say, kind=args.kind)
 
 

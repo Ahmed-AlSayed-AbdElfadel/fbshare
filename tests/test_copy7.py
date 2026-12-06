@@ -78,6 +78,7 @@ class TCaptionShape(unittest.TestCase):
         for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
         anchors.save(os.path.join(root, "calibration.json"), cal)
         cfg = dict(appsettings.DEFAULTS); cfg["captions"] = captions
+        cfg["post_urls"] = {"mybag": "https://www.facebook.com/mybag/posts/1234567890"}      # req 91
         fake = lambda m, s, a, t, to: json.dumps({"element": "x", "x": 100, "y": 75, "confidence": 0.9, "match": True})
         class S:
             def grab(s): return im.copy()

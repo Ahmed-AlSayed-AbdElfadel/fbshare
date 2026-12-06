@@ -1,8 +1,19 @@
 {
-  "captions": {"mybag": "<the caption line with the Telegram link, one line, as one string>"},
-  "post_kind": {"mybag": "normal"},
-  "update": {"repo": "Ahmed-AlSayed-AbdElfadel/fbshare", "branch": "clean-start"},
-  "chrome_profile_dir": "chrome_profile",
-  "chrome_language": "ar",
-  "settings": {}
+ "captions": {
+  "mybag": "<the caption line with the Telegram link, one line, as one string>"
+ },
+ "post_kind": {
+  "mybag": "normal"
+ },
+ "post_urls": {
+  "mybag": "https://www.facebook.com/<page>/posts/<post id>"
+ },
+ "_post_urls_note": "post_urls: a reel post is https://www.facebook.com/reel/<reel id>; a normal post is https://www.facebook.com/<page>/posts/<post id>. A share/r/<code> link is not accepted.",
+ "update": {
+  "repo": "Ahmed-AlSayed-AbdElfadel/fbshare",
+  "branch": "clean-start"
+ },
+ "chrome_profile_dir": "chrome_profile",
+ "chrome_language": "ar",
+ "settings": {}
 }

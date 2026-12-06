@@ -152,6 +152,7 @@ class TCalibrateAndPostKind(unittest.TestCase):
         for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
         anchors.save(os.path.join(root, "calibration.json"), cal)
         cfg = dict(appsettings.DEFAULTS)
+        cfg["post_urls"] = {"mybag": "https://www.facebook.com/mybag/posts/1234567890"}      # req 91
         def fake(model, snap, anc, target, timeout):
             return json.dumps({"element": "reel" if "reel" in target else "x", "x": 100, "y": 75, "confidence": 0.9, "match": True})
         class S:
@@ -161,7 +162,7 @@ class TCalibrateAndPostKind(unittest.TestCase):
             def click_box(s, box, rng, sleep): return (100, 75)
             def in_corner(s): return False
         dr = D.Driver(root, cfg, "dry", vision=Vision(fake, cfg), screen=S(), mouse=M(), run_id="t", sleep=lambda s: None)
-        dr._step_open_post({"group_id": "1"})
+        dr._step_open_post({"group_id": "1", "page": "mybag"})      # req 91: the kind read is on this page's post
         kinds = [e for e in dr.events if e["step"] == "post_kind"]
         self.assertTrue(kinds); self.assertIn("reel", kinds[0]["note"])
 
@@ -184,10 +185,16 @@ class TBrowserAndNext(unittest.TestCase):
         b = browser.Browser(sleep=lambda s: None)
         b._pyautogui = lambda: G()
         b.focus = lambda: calls.append(("focus",))
-        b.open_url("https://www.facebook.com/groups/1000000")
+        b.open_url("https://www.facebook.com/mybag/posts/1234567890")
         self.assertIn(("focus",), calls); self.assertIn(("hotkey", "ctrl", "l"), calls)
         self.assertIn(("press", "enter"), calls)
-        self.assertTrue(any(c[0] == "write" and "groups/1000000" in c[1] for c in calls))
+        self.assertTrue(any(c[0] == "write" and "posts/1234567890" in c[1] for c in calls))
+    def test_open_url_refuses_a_group_page_91(self):
+        from fbshare import browser
+        b = browser.Browser(sleep=lambda s: None)
+        with self.assertRaises(browser.EnvError) as c:
+            b.open_url("https://www.facebook.com/groups/1000000")
+        self.assertEqual(c.exception.why, "group_url_not_opened")
     def test_next_clicked_after_chip_when_calibrated(self):
         from fbshare import appsettings, anchors, driver as D
         from fbshare.vision import Vision
@@ -199,6 +206,7 @@ class TBrowserAndNext(unittest.TestCase):
         for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
         anchors.save(os.path.join(root, "calibration.json"), cal)
         cfg = dict(appsettings.DEFAULTS)
+        cfg["post_urls"] = {"mybag": "https://www.facebook.com/mybag/posts/1234567890"}      # req 91
         fake = lambda m, s, a, t, to: json.dumps({"element": "G1", "x": 100, "y": 75, "confidence": 0.9, "match": True})
         class S:
             def grab(s): return im.copy()
@@ -260,6 +268,8 @@ def _driver(mode="dry", captions=None, order=None, unstable=False, reply=None):
     for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
     anchors.save(os.path.join(root, "calibration.json"), cal)
     cfg = dict(appsettings.DEFAULTS); cfg["captions"] = captions if captions is not None else {"mybag": "hello"}
+    cfg["post_urls"] = {"mybag": "https://www.facebook.com/mybag/posts/1234567890",
+                        "khatwa": "https://www.facebook.com/khatwa/posts/1234567891"}      # req 91
     state = {"n": 0}
     class S:
         def grab(s):

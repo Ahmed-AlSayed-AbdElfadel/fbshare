@@ -1,6 +1,6 @@
 # Requests table (157) - fbshare 4.0.0
 
-Copy: review copy 11. Commit: (filled by whoever pushes this copy)
+Copy: review copy 12b. Commit: (filled by whoever pushes this copy)
 
 Logic Done = a simulator test in this tree proves the logic. Laptop Done = a real dry window on the laptop proved it.
 Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about the real screen.
@@ -97,7 +97,7 @@ Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about t
 | 88 | test_planner_behavior.py::test_compare_10_windows_88_89 | no | - |
 | 89 | test_planner_behavior.py::test_compare_10_windows_88_89 | no | behavior.py |
 | 90 | test_planner_behavior.py::test_disclaimer_90 | no | behavior.py, winmouse.py |
-| 91 | test_requests_extra.py::test_req91_open_page_navigates_to_the_group_url | no | browser.py, machine.py |
+| 91 | test_copy12.py::test_a_group_url_is_refused_91, test_copy12.py::test_for_page_names_the_page_it_is_missing_for_91, test_copy12.py::test_no_navigation_in_a_session_is_a_group_url_91, test_copy12.py::test_the_browser_itself_refuses_a_group_url_91, test_copy12.py::test_the_first_navigation_of_a_session_is_the_post_url_91, test_copy12.py::test_the_kind_read_runs_on_the_post_of_that_page_91, test_new_pieces.py::test_open_url_refuses_a_group_page_91, test_requests_extra.py::test_req91_a_page_without_a_post_url_refuses_before_navigating, test_requests_extra.py::test_req91_open_page_navigates_to_the_post_url | no | browser.py, machine.py, main.py, posturl.py |
 | 92 | no simulator test | no | - |
 | 93 | test_copy11.py::test_the_machine_still_stops_on_a_false_match_93, test_machine_status.py::test_name_mismatch_stops_93 | no | machine.py |
 | 94 | test_machine_status.py::test_live_posts_and_verifies_94 | no | - |

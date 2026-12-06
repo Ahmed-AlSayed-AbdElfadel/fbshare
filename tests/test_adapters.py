@@ -119,6 +119,7 @@ def make_driver(mode, order=None, reply=None, text="G1"):
             return json.dumps({"element": text, "x": 350, "y": 320, "confidence": 0.9, "match": True})
         return json.dumps({"element": "Post", "x": 350, "y": 320, "confidence": 0.9, "match": True})
     cfg = dict(appsettings.DEFAULTS); cfg["captions"] = {"mybag": "hello"}
+    cfg["post_urls"] = {"mybag": "https://www.facebook.com/mybag/posts/1234567890"}      # req 91
     m = Mouse(); dr = driver.Driver(d, cfg, mode, order=order, vision=Vision(fake, cfg), screen=Scr(im), mouse=m, run_id="t", sleep=lambda s: None)
     return dr, m, calls, d
 

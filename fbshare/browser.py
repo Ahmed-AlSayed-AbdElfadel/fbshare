@@ -4,7 +4,7 @@ import random
 import time
 from urllib.parse import urlsplit
 
-from . import capture
+from . import capture, posturl
 
 
 class EnvError(Exception):
@@ -76,10 +76,13 @@ class Browser:
         raise EnvError("chrome_window_missing")
 
     def open_url(self, url):
-        """Ctrl+L, type, Enter. Only an https Facebook host is typed into Chrome."""
+        """Ctrl+L, type, Enter. Only an https Facebook host is typed into Chrome, and never a /groups/ page:
+        req 91 says the flow starts on the page's post, and the only route to a group is the share dialog's search."""
         ok, why = host_ok(url)
         if not ok:
             raise EnvError(why)
+        if posturl.is_group_url(url):
+            raise EnvError("group_url_not_opened")
         g = self._pyautogui()
         self.focus()
         g.hotkey("ctrl", "l")

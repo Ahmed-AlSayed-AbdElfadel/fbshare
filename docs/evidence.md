@@ -9,7 +9,9 @@ only holds the public key.
 ## Tests (simulator)
 `python3 tests/run_all.py` runs every test file and writes the count into docs/test_list.md; the count is not
 repeated here, so it cannot go stale. They prove the decisions: dry never presses Post, a live Post needs a
-signed single-use order and confidence >= 0.7, an anchor mismatch or a moved window means no click, the group row is
+signed single-use order and confidence >= 0.7, an anchor mismatch or a moved window means no click, the run starts on
+the page's own post from `config.json` `post_urls` and refuses before touching a window when a page has none
+(`post_url_missing:<page>`), no code path navigates to a `/groups/` URL, the group row is
 read twice before it is clicked and a different or unreadable row stops the group (`target_mismatch`,
 `target_unreadable`) with no click, a name two groups share is posted once, in the first planned group, with the later ones skipped as `duplicate_name`, a calibrated
 chip is a second check on top of the row and never the only one, three failures stop the session, verification or a

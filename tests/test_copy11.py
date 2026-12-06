@@ -168,6 +168,7 @@ def build(items=("share_button", "share_dialog", "search_field", "first_result",
 
     cfg = dict(appsettings.DEFAULTS)
     cfg["captions"] = {"mybag": "hello"}
+    cfg["post_urls"] = {"mybag": "https://www.facebook.com/mybag/posts/1234567890"}      # req 91
     dr = D.Driver(root, cfg, "dry", vision=Vision(fake, cfg), screen=S(), mouse=M(), run_id="t", sleep=lambda s: None)
     return dr, clicks, asks
 

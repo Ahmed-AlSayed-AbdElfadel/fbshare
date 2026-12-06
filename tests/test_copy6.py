@@ -51,6 +51,7 @@ def make_driver(post_kind_cfg=None, cal_kind="normal", observed="normal", captio
     for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
     anchors.save(os.path.join(root, "calibration.json"), cal)
     cfg = dict(appsettings.DEFAULTS); cfg["captions"] = captions or {"mybag": "hello"}
+    cfg["post_urls"] = {"mybag": "https://www.facebook.com/mybag/posts/1234567890"}      # req 91
     if post_kind_cfg: cfg["post_kind"] = post_kind_cfg
     def fake(m, s, a, t, to):
         return json.dumps({"element": observed if "reel" in t else "x", "x": 100, "y": 75, "confidence": 0.9, "match": True})

@@ -37,6 +37,16 @@ IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff",
 # --------------------------------------------------------------------------------------------- content rules
 # "secret" rules look for key material. "personal" rules look for the owner's real Facebook or Telegram data.
 # Every rule prints its own pattern with --list-rules, so a reviewer can reproduce the search by hand.
+def _inside_a_hash(text, m):
+    """True when this match sits inside a 64-character sha256. docs/manifest.md prints the sha256 of every file, and a
+    hash can contain a run of 15 to 17 digits; that run is part of the hash, not a group id. Narrow on purpose: only the
+    exact digits inside a hash are skipped, and a bare number of that length anywhere else still fails."""
+    for h in re.finditer(r"(?<![0-9A-Za-z])[0-9a-f]{64}(?![0-9A-Za-z])", text):
+        if h.start() <= m.start() and m.end() <= h.end():
+            return True
+    return False
+
+
 CONTENT_RULES = [
     {"name": "google_api_key", "kind": "secret",
      "pattern": r"(?<![A-Za-z0-9_\-])AIza[0-9A-Za-z_\-]{35}(?![A-Za-z0-9_\-])",
@@ -73,7 +83,8 @@ CONTENT_RULES = [
     {"name": "facebook_group_id", "kind": "personal",
      "pattern": r"(?<!\d)\d{15,17}(?!\d)",
      "why": "a bare number the length of a real Facebook group id (a shorter id is caught inside a group URL, "
-            "because on its own a short number cannot be told apart from ordinary text)"},
+            "because on its own a short number cannot be told apart from ordinary text)",
+     "accept": lambda v, t, m: not _inside_a_hash(t, m)},
     {"name": "telegram_link", "kind": "personal",
      "pattern": r"(?:https?://)?t\.me/[A-Za-z0-9_+]{4,}",
      "why": "a Telegram link: the owner's real caption carries it"},

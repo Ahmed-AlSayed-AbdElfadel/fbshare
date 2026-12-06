@@ -1,6 +1,11 @@
 # fbshare 4.0.0 (dry by default)
 
 Windows laptop only. Python 3.10+, then: pip install pyautogui pillow pygetwindow tzdata
+config.json needs, per page: a caption (`captions`), the post kind (`post_kind`: `normal` or `reel`) and the link of
+the post to share (`post_urls`). The run opens that post; a page without it is refused before anything starts.
+`post_urls` accepts two forms only: a reel as `https://www.facebook.com/reel/<reel id>`, a normal post as
+`https://www.facebook.com/<page>/posts/<post id>`. A `share/r/<code>` link is not accepted (it is the share copy, not
+the post's address); open it in Chrome once and copy the address it lands on.
 
 Commands (Windows Terminal, in the program folder):
 - py -m fbshare.main doctor        checks Python, packages, Chrome, profile, key, calibration

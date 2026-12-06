@@ -9,6 +9,8 @@ Three things must be true before step 10, because the calibration is drawn on on
 - Calibrate on the exact post you are going to share, opened by pasting its link into Chrome, never by navigating to it
   through the page or the feed. Paste the same link every time: the post page has to render the same way at
   calibration and at run time. Use the link Main gave you for this run.
+- That same link goes into `config.json` as `post_urls` in step 13. The run opens it for every group, and it refuses
+  before touching any window when a page has no usable post link.
 - Chrome maximized on the laptop screen, WhatsApp and the terminal on the external screen. That is the arrangement the
   calibration is made in, and a run refuses instead of clicking if the Chrome window moves (`chrome_window_moved`).
 - The external monitor stays plugged in at the same resolution and scale. The recorded screen size is the whole virtual
@@ -41,12 +43,24 @@ Three things must be true before step 10, because the calibration is drawn on on
     press `s` to skip. Expect `not calibrated, the run does not use them: chip, next_button`, then
     `wrote ...\calibration.json (6 controls, Chrome ..., screen WxH, post kind reel)`.
 11. `py -m fbshare.main calibrate --check`
-    Expect `OK` for every calibrated control, `anchors ok: 6/6`, a line naming the controls that were skipped, then one
-    line with profile, window, screen, dpi, zoom, chrome version and post kind.
+    Geometry first: `geometry: ok (WxH)`, or it stops with `geometry: screen_size_changed` / `chrome_window_moved` and
+    does not check the controls at all. Then one control at a time: it prints `check: <control>` with an Arabic line
+    saying which screen that control lives on, you open that screen, press Enter, and it reads that screen. `OK` means
+    the anchor matched on its own screen, `MISMATCH` means it did not, `NOT_ON_SCREEN` means you pressed `s` because
+    that screen never opened. Expect a line `checked on their own screens: N OK, 0 MISMATCH, M NOT_ON_SCREEN`, then the
+    report line with profile, window, screen, dpi, zoom, chrome version and post kind, then `check passed`. The controls
+    sit on three different screens, so this walks them the same way the calibration does.
 12. `copy config.example.json config.json`
 13. `notepad config.json`
-    Fill `captions` (one string per page), `post_kind` (`reel` for this run, the same kind as step 10), `update.repo`
-    and `update.branch` (`clean-start`). Save and close.
+    Fill `captions` (one string per page), `post_kind` (`reel` for this run, the same kind as step 10), `post_urls`,
+    `update.repo` and `update.branch` (`clean-start`). Save and close.
+    `post_urls` is one post link per page, and it has exactly two accepted forms:
+    - a reel: `https://www.facebook.com/reel/<reel id>`
+    - a normal post: `https://www.facebook.com/<page>/posts/<post id>`
+    A `share/r/<code>` link is NOT the configured value: it is the share copy of the post, not the post's own address.
+    If the link you have is a `share/r` one, paste it into Chrome once and copy the address Chrome lands on; that
+    address is what goes in. A `/groups/` link is refused, and so is any other shape (`/videos/`, a profile, a bare
+    host).
 14. Bring the group lists in from the 3.4.2 folder, one command, no editing:
     `py -m fbshare.main import-342`
     Expect one line per page and a total, for example

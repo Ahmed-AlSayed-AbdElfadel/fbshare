@@ -1,3 +1,19 @@
+# 4.0.0 (review copy 12b)
+- `post_urls` accepts exactly two forms: a reel (`/reel/<reel id>`) and a normal post (`/<page>/posts/<post id>`).
+  A `share/r/<code>` link is refused (`post_url_not_a_post`); it is the share copy, not the post's address.
+- The host comes from `parts.hostname` (no `netloc.split(":")`), userinfo is refused and a port other than 443 is
+  refused as `post_url_bad_port`.
+- docs/laptop_sequence.md step 13, config.example.json and the README note state the two forms.
+
+# 4.0.0 (review copy 12)
+- The run starts on the page's own post: `post_urls` in config.json (page -> post link), opened for every group, and the
+  post-kind read runs on it. 4.0.0 had no post URL at all and opened the group page instead.
+- No code path navigates to a `/groups/` URL any more; the browser refuses one outright.
+- A session refuses up front, before any window is touched, when a page has no usable post link
+  (`REFUSED: post_url_missing:<page>`), instead of failing on the first group.
+- `calibrate --check`: geometry first, then each control on its own screen (OK / MISMATCH / NOT_ON_SCREEN), because the
+  anchor check does not search and the six controls live on three different screens.
+
 # 4.0.0 (review copy 11)
 - Groups that share a normalized name: the first planned one runs, the later ones are skipped and logged
   `duplicate_name` with the count in the summary. The name cannot tell two groups apart and the id is not on screen,

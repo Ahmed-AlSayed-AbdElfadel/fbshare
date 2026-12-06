@@ -6,7 +6,7 @@ import os
 import random
 import time
 
-from . import anchors, capture, guards, imagelogic, winmouse
+from . import anchors, capture, guards, imagelogic, posturl, winmouse
 from .vision import VisionStop
 
 
@@ -178,11 +178,22 @@ class Driver:
         return pt
 
     # ---------------------------------------------------------------- steps
+    def post_url(self, page):
+        """Req 91: the post this page shares, from config.json `post_urls`. A page without a usable one refuses with a
+        named reason (`post_url_missing:<page>` and friends) instead of opening anything."""
+        try:
+            return posturl.for_page(self.cfg, page)
+        except posturl.PostUrlError as e:
+            raise guards.Refuse(e.why)
+
     def _step_open_page(self, group):
-        url = group.get("url") or ""
+        """Req 91: every group starts on the page's own POST, opened from config.json, never on the group page.
+        `main` refuses a session up front when a page's post URL is missing, so this is the second line of defence."""
+        page = (group.get("page") or "").strip()
+        url = self.post_url(page)
         if self.browser and hasattr(self.browser, "open_url"):
             self.browser.open_url(url)
-        self.log("open_page", url, group=gid_of(group))
+        self.log("open_page", url, group=gid_of(group), page=page)
         self.sleep_between(2.0, 4.0)
         return {}
 
@@ -200,7 +211,10 @@ class Driver:
 
     def _step_open_post(self, group):
         """Read-only first: what kind of post is on screen? Recorded as evidence, then compared with the kind configured
-        for this page and the kind this calibration was made for. A mismatch refuses the group before any click."""
+        for this page and the kind this calibration was made for. A mismatch refuses the group before any click.
+        This runs on the post `_step_open_page` just opened for this group's page, never on a group page."""
+        page = (group.get("page") or "").strip()
+        self.log("post_page", self.post_url(page), group=gid_of(group), page=page)
         try:
             img = self.screen.grab()
             kind = self._read_text(img, (0, 0, max(8, img.size[0] // 3), max(8, img.size[1] // 3)),

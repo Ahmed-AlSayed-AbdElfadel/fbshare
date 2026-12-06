@@ -135,7 +135,27 @@ class TReq86(unittest.TestCase):
         self.assertIn("does not promise", behavior.NOTE)
 
 class TReq91(unittest.TestCase):
-    def test_req91_open_page_navigates_to_the_group_url(self):
+    def test_req91_open_page_navigates_to_the_post_url(self):
+        from PIL import Image
+        root = tempfile.mkdtemp(); im = Image.new("RGB", (400, 300), (230, 230, 230))
+        cal = anchors.empty({"w": 400, "h": 300})
+        for n in anchors.ITEMS: anchors.record(cal, n, (50, 50, 150, 100), im)
+        anchors.save(os.path.join(root, "calibration.json"), cal)
+        seen = []
+        class B:
+            def open_url(s, url): seen.append(url); return url
+        class S:
+            def grab(s): return im.copy()
+            def window_rect(s, t=None): return None
+        class M:
+            def in_corner(s): return False
+        c = cfg(); c["post_urls"] = {"mybag": "https://www.facebook.com/mybag/posts/1234567890"}
+        d = D.Driver(root, c, "dry", browser=B(), screen=S(), mouse=M(), run_id="t", sleep=lambda x: None)
+        d._step_open_page({"group_id": "1", "page": "mybag", "url": "https://www.facebook.com/groups/1000001"})
+        self.assertEqual(seen, ["https://www.facebook.com/mybag/posts/1234567890"])
+        self.assertFalse(any("/groups/" in u for u in seen))
+
+    def test_req91_a_page_without_a_post_url_refuses_before_navigating(self):
         from PIL import Image
         root = tempfile.mkdtemp(); im = Image.new("RGB", (400, 300), (230, 230, 230))
         cal = anchors.empty({"w": 400, "h": 300})
@@ -150,8 +170,10 @@ class TReq91(unittest.TestCase):
         class M:
             def in_corner(s): return False
         d = D.Driver(root, cfg(), "dry", browser=B(), screen=S(), mouse=M(), run_id="t", sleep=lambda x: None)
-        d._step_open_page({"group_id": "1", "url": "https://www.facebook.com/groups/1000001"})
-        self.assertEqual(seen, ["https://www.facebook.com/groups/1000001"])
+        with self.assertRaises(guards.Refuse) as c2:
+            d._step_open_page({"group_id": "1", "page": "mybag"})
+        self.assertEqual(c2.exception.why, "post_url_missing:mybag")
+        self.assertEqual(seen, [], "the browser was navigated before the post URL was checked")
 
 class TReq101(unittest.TestCase):
     def test_req101_missing_chrome_window_refuses(self):

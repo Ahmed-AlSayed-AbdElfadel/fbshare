@@ -25,8 +25,15 @@ before it is clicked. A calibrated chip is an extra guard, never the only one.
 - `note` - states that a 3.4.2 calibration file is never reused
 - `items[name].box` - the click coordinates, and `items[name].anchor` - the signature
 
-Read them back with `py -m fbshare.main calibrate --check`, which also reports whether the screen size or the Chrome
-window moved since calibration (both stop every click) and prints the report fields above.
+Read them back with `py -m fbshare.main calibrate --check`. It checks geometry first (screen size and Chrome window
+rectangle: both stop every click) and only then the controls, one at a time, each on the screen it lives on: the anchor
+check compares the stored signature at the calibrated coordinates and does not search, so all six controls can never be
+verified against one screenshot. Open each screen as the check prompts; a control reports `OK` when it matches on its
+own screen, `MISMATCH` when it does not, and `NOT_ON_SCREEN` when that screen was never opened. It passes when geometry
+is fine, at least one control was checked, and none mismatched. The post link you calibrate on is the same one the run
+opens: `post_urls` in `config.json`. Two forms are accepted there, a reel as
+`https://www.facebook.com/reel/<reel id>` and a normal post as `https://www.facebook.com/<page>/posts/<post id>`; a
+`share/r/<code>` link is refused, because it is the share copy of the post rather than the post's own address.
 
 3.4.2 calibration is not reused: `anchors.load` refuses any file whose `version` is below 2. The 4.0.0 file also
 carries the screen and the Chrome window rectangle, which a 3.4.2 file never had.
