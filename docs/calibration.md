@@ -29,7 +29,10 @@ Read them back with `py -m fbshare.main calibrate --check`. It checks geometry f
 rectangle: both stop every click) and only then the controls, one at a time, each on the screen it lives on: the anchor
 check compares the stored signature at the calibrated coordinates and does not search, so all six controls can never be
 verified against one screenshot. Open each screen as the check prompts; a control reports `OK` when it matches on its
-own screen, `MISMATCH` when it does not, and `NOT_ON_SCREEN` when that screen was never opened. It passes when geometry
+own screen, `MISMATCH` when it does not, and `NOT_ON_SCREEN` when that screen was never opened. The first group row is
+the exception: it shows whichever group is in it, so it is reported as `OK first_result (row shape; the name is read at
+run time)` when the box holds a rendered row, and `MISMATCH first_result row_not_rendered...` when it is empty. That
+answer does not depend on the search term, so you can run the check again with another group name and get the same line. It passes when geometry
 is fine, at least one control was checked, and none mismatched. The post link you calibrate on is the same one the run
 opens: `post_urls` in `config.json`. Two forms are accepted there, a reel as
 `https://www.facebook.com/reel/<reel id>` and a normal post as `https://www.facebook.com/<page>/posts/<post id>`; a

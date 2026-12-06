@@ -9,6 +9,10 @@ from . import imagelogic
 
 VERSION = 2
 ITEMS = ("share_button", "share_dialog", "search_field", "first_result", "chip", "next_button", "caption_box", "post_button")
+# Req 152 (copy 13): controls whose pixels legitimately differ on every run. The first group row shows that group's
+# own name and avatar, so an exact picture comparison would refuse every group except the one calibrated. These are
+# checked by shape instead, and the row's identity is the two vision reads before the click.
+CONTENT = ("first_result",)
 
 
 class AnchorError(Exception):
@@ -84,6 +88,25 @@ def verify(data, name, img):
     now = imagelogic.signature(imagelogic.crop_work(img, inner))
     if not imagelogic.sig_close(bytes.fromhex(it["anchor"]), now):
         raise AnchorError("anchor_mismatch:" + name)
+    return box
+
+
+def verify_shape(data, name, img):
+    """Req 148 for a content control (copy 13): the same refusal, decided on what must hold for ANY group.
+
+    The calibrated box must still be on this screen and it must hold a rendered row: ink spread across the box,
+    with more than one column height, rather than an empty list area, a white gap or one flat block. Which group the
+    row belongs to is not decided here: `guards.row_guard` does that on two vision reads before the click."""
+    it = (data.get("items") or {}).get(name)
+    if not it:
+        raise AnchorError("item_not_calibrated:" + name)
+    box = it["box"]
+    if not box_ok(box, img.size):
+        raise AnchorError("box_out_of_screen")
+    x1, y1, x2, y2 = box
+    ink, span, levels = imagelogic.row_shape(imagelogic.crop_work(img, (x1, y1, x2, y2)))
+    if not (imagelogic.ROW_INK_MIN <= ink <= imagelogic.ROW_INK_MAX) or span < imagelogic.ROW_SPAN_MIN or levels < 2:
+        raise AnchorError("row_not_rendered:%s (ink %.3f, span %.2f, levels %d)" % (name, ink, span, levels))
     return box
 
 

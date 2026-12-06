@@ -49,7 +49,10 @@ Three things must be true before step 10, because the calibration is drawn on on
     the anchor matched on its own screen, `MISMATCH` means it did not, `NOT_ON_SCREEN` means you pressed `s` because
     that screen never opened. Expect a line `checked on their own screens: N OK, 0 MISMATCH, M NOT_ON_SCREEN`, then the
     report line with profile, window, screen, dpi, zoom, chrome version and post kind, then `check passed`. The controls
-    sit on three different screens, so this walks them the same way the calibration does.
+    sit on three different screens, so this walks them the same way the calibration does. One line reads
+    `OK first_result (row shape; the name is read at run time)`: the group row shows whichever group is in it, so the
+    check looks at its shape, not its pixels, and the same line comes back for any name you type. Typing a second
+    group name and running the check again gives the same line, which is worth doing once.
 12. `copy config.example.json config.json`
 13. `notepad config.json`
     Fill `captions` (one string per page), `post_kind` (`reel` for this run, the same kind as step 10), `post_urls`,

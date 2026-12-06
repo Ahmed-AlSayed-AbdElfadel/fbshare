@@ -1,3 +1,22 @@
+# 4.0.0 (review copy 13)
+- The first group row is verified without its pixels. Its signature could only ever match the one group that was on
+  screen at calibration time, so every other group refused `anchor_mismatch` before the click, and three of those end
+  the session. `anchors.CONTENT` marks the row as a content control: `anchors.verify_shape` checks that the calibrated
+  box is on this screen and holds a rendered row (ink spread across it, more than one column height) and refuses
+  `row_not_rendered` when the list is empty or has not rendered, before any vision call. Which group the row is stays
+  the two vision reads' job (`guards.row_guard`, two fresh screenshots, both must equal the planned name).
+- `row_not_rendered` stops the group at once, like the other row reasons. A degenerate row box keeps its old reason
+  (`row_region_unknown`), and every other control keeps its exact signature check.
+- Negative tests for what the shape gate must not accept: an empty list refuses at the gate (`row_not_rendered`, no
+  vision call). A loading spinner, a clipped row and a non-row element carry ink and column structure, so the gate
+  passes them by design and the two reads refuse (`target_unreadable` / `target_mismatch`) with no click; each of
+  those three pins that sequence, gate passes then guard refuses. Every threshold is pinned by a case that trips it
+  alone (the ink floor, the span floor, one column height) and by the three numbers themselves.
+- The row question is a constant that names no group and tells the model not to read the search field, so the search
+  text cannot be parroted back as the row. A test fails if the planned name ever reaches the vision prompt.
+- `calibrate --check` reports the row on its structure: `OK first_result (row shape; the name is read at run time)`,
+  which is the same line for any search term, so the check can be run with two different terms.
+
 # 4.0.0 (review copy 12b)
 - `post_urls` accepts exactly two forms: a reel (`/reel/<reel id>`) and a normal post (`/<page>/posts/<post id>`).
   A `share/r/<code>` link is refused (`post_url_not_a_post`); it is the share copy, not the post's address.

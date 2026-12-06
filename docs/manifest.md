@@ -2,13 +2,13 @@
 
 Commit: (filled by whoever pushes this copy) (the hash of the pushed commit, added by whoever pushes this copy).
 
-The tree hash is the sha256 of the 75 sorted "<sha256>  <path>" lines below: two spaces between the
+The tree hash is the sha256 of the 76 sorted "<sha256>  <path>" lines below: two spaces between the
 hash and the path, one line per row, each ending with a newline, sorted by path. Recompute it from this
 table and compare:
 
-Tree hash: 53cfb312106cd5decfa79463604cdc467b6f7f477bc200072014ad7f40967a8a
+Tree hash: f6f9331ed4a97502a0941666902636495b7267c842e4e4e47591011c1fadaab1
 
-75 files.
+76 files.
 Every shipped file with its SHA-256, one row per real file in the tree. This file itself is not listed:
 its own hash cannot be inside itself. RELEASE.sig covers the installable files (fbshare/*.py, tests/*.py,
 VERSION, README.md, config.example.json, .gitignore).
@@ -16,46 +16,46 @@ VERSION, README.md, config.example.json, .gitignore).
 | file | bytes | sha256 |
 |---|---|---|
 | .gitignore | 178 | de8dbb07f9c881ef631ee7feb75ade7a2cae232320461f805f849d840608d1fb |
-| CHANGELOG.md | 5321 | 2ee72f126e7da1d1ca48ee6bb3e6386d701f9ff55a768702c0e87c12733a4372 |
+| CHANGELOG.md | 7232 | 2438bdd91d8a13075deb036893fef11a17b5d76be0246fe3731f96bba5601d38 |
 | README.md | 1674 | d9287f9b91d395568945ce27281c216cfce5436491eb83bd3c7669b936074e73 |
 | VERSION | 6 | e1d49c569ae09b2ede16e2d83820a3809b35eb6c44c13ba9b5330598d6b8f43c |
 | config.example.json | 591 | 0322686e57eeb65d1876eb02a9a86fe4179be8c25dc94d9ba567c6a0f11c8e35 |
 | docs/audit_public.py | 18142 | 69a7733c1013544bb4a9c9183818a26f484b2a4ed58042052db0b9d562b39722 |
-| docs/calibration.md | 3205 | ed8434449366ddda8ea246565dc653b54bb0354336d809bac36a01a576d97ad3 |
+| docs/calibration.md | 3586 | 560ae957f95c674ea50070a8fe11857e1d78e5dc049625c9deaa1b6b49262a73 |
 | docs/evidence.md | 5894 | e606cf0ba3aa4b053238ca691020d32370abaa36d5a4c22d8ddfed62391d247c |
 | docs/gemini_prompts.md | 3276 | 5da4d971d52efc1efca0e65e16e3105b9657d53d27fdbf715f6fc4a5565474c3 |
-| docs/guard_proof.md | 5003 | dfa50c46d69a919d1f63d8f73d620340d38ee33eb700a638a93c6a38b1ba48f1 |
+| docs/guard_proof.md | 5694 | 66262893c39c4edaf7aeecf04998205e8602558c13ee2d25a98ce896c9463962 |
 | docs/key_import.md | 3818 | 97d1d063c8208f73b349bcce447a846a873c3a1acaf938c187c1763f2eb9b09c |
-| docs/known_fixes.md | 14890 | c854328e2e1d630a19585fda34905ff324fbdd7f25fe7d948e4c03fa38d8379d |
-| docs/laptop_sequence.md | 7395 | b7a077117f406ae669d2b8681b2023c720a61e91c5446303066e8b0d007eeff5 |
+| docs/known_fixes.md | 17791 | d99abbeaa90d5a88381b9ddb69f930f725366271a8fb4d718119b932083912de |
+| docs/laptop_sequence.md | 7733 | d91211dda3cbe19f4e2d7a57de4e71c4ea2c709e445debc108adccfe1fc3830e |
 | docs/launcher.md | 2421 | 110564d491eab70336ab25b72e217ca75a1588bf2a652665abbef53b9888c40f |
 | docs/make_tables.py | 6158 | 6a409245edbe0fc4f1eb5de1aaf79f383a1310483de9e44c0a7cf8643c03834a |
 | docs/open_items.md | 582 | a1d95e2f813e87e586db5473c68eb2e1ef1c9be82c7576942eb478edf2c981c4 |
 | docs/remove_startup.md | 976 | ebd68f44d9a66ce91072193383dd0a5609347bdf97f6e252e6384961a2c4e0bd |
-| docs/requests_table.md | 15321 | 760f2d4cf143f637c15501a82e6a565b9a59c4ecb635c548e4b5a48f7798a1ab |
+| docs/requests_table.md | 15343 | 5a9ce2342dcdde76045f94b8e78776f8ed7bab0ce106b6acdbdc496c3936f08a |
 | docs/screen_criteria.md | 2226 | 98004310c9b8090f8e5da8105fcfe1482b74ee694e1e57dff598e7c1600a67f0 |
 | docs/selfcheck.py | 2859 | a54050e7ea5945768c9a7f2a1a409c38e133ceb3674bd351748ebec2db3915cd |
-| docs/test_list.md | 29296 | 972481768e85620cfefe081288036d2b9ae8930d95d35f07828fcdc360c36071 |
+| docs/test_list.md | 32305 | 47c3ab2d1f956c7c9571257a3abb6326aabd0613d1821a9ee0cdd050c2f8b778 |
 | fbshare/__init__.py | 389 | ee59519069cef28fd14078aeb5529dc677ced9180145d40c1d9a16a131ede4c0 |
-| fbshare/anchors.py | 3814 | 163fc8935dc2b991f5fa3b13cb7fede9d621c8d55aa8d90ed2210661c49aa963 |
+| fbshare/anchors.py | 5227 | bf7d3c75582af8f8d39eb1ee9790451073bf8050ff7501420fa2c1b6d90ad0c9 |
 | fbshare/appsettings.py | 4559 | 0124a64183f90e30e16a3ed3a98b2d2fd558a023669fa368151227322bf16782 |
 | fbshare/audit.py | 4150 | 1f558be71a8c072fb65ee72c8ab4648464ffa3eed7b61047813dbbfcd153ffaf |
 | fbshare/behavior.py | 4772 | 649231a2c13923157433a0db213ebdbc4edb0131fe19beb3a1cb1a0857fe25fb |
 | fbshare/bridge.py | 27465 | 544e942db1cb8f3e6b22edd0620d75572e102813c0e1a7f52f5047089d47cca2 |
 | fbshare/browser.py | 3435 | 8cc8623bcf9cca9083906d3e0e2b040638d1548f11c4805c3e9799b7a161ac36 |
-| fbshare/calibrate.py | 10773 | 0bca55b7256a89dbb64eef44ec98cf7f86e9b8f2346c6bffb4f88024fab0ec1d |
+| fbshare/calibrate.py | 11474 | 60c35729b061dc292954f87178799650af643fb723729f23836b3f6460b0f70a |
 | fbshare/capture.py | 3390 | e13f72b60592e13d76a9e66bbb6276bdf34790c8849107ad64f4b39bf00ac4b4 |
 | fbshare/chrome.py | 4692 | b7d55ebdd128b5923e0dfde84dca4458b5e208a9d5800ef4d85034090057943f |
 | fbshare/cmdsign.py | 3225 | 20f0724524a625cf3116fe24443982b95128db2acf907b665bd32b9471c229e4 |
 | fbshare/config.py | 6390 | 62d4b1031895b549a6c41c53d6bea1aa290af1b32dfa2317941d0fee6d6e32ab |
-| fbshare/driver.py | 18013 | c3bd706512b50142331c672b8e98ca8e3dca0353e46dadc80b0a52d152daf6d6 |
+| fbshare/driver.py | 19265 | 999b6d4964d88399eee00a9f7d8cb72e54a2dc2905c01ab37be36df2c6259047 |
 | fbshare/drywindows.py | 3123 | 1c9bc344d4be1244fabb0f3a27e74589a7820a96a0a31b1f3a5e2440b50cc141 |
 | fbshare/gemini.py | 5845 | eddff3c371b27e7001dbd1b203a03387f09eb30d6da3e3fa3f7aedf36b0c10a1 |
 | fbshare/guards.py | 4278 | ac70a93ad5f0dc06195ae64b0df40126390854c5bdeb31d7907b6f0b7fbbc1ff |
-| fbshare/imagelogic.py | 2550 | 58c483ebdec8998500970aef036959b3cb3bfc382eba00280f5ac18a3a4f1a67 |
+| fbshare/imagelogic.py | 3586 | 4a1d367937bac3dbc0d8e4de0e1a066b19348841032c3c26dfb8103374c17122 |
 | fbshare/import342.py | 4853 | 58c9178397ed568068d2c68e8237d863100d33e985ca4ef735d0145c7c654f4b |
 | fbshare/keyimport.py | 2722 | 8224723c49b5a027357a8c88c64f616483f1914fefc75bc36d59136d27cd8571 |
-| fbshare/machine.py | 6618 | e57dc64d6d699cfcbffebba7d8656ad585eea01dcdfb70ba0bfa771ad4830d9f |
+| fbshare/machine.py | 6638 | c0876e75ea02f15ec5ab01b4237d817b8cd1cef3f15e4e768e3fa63a63cccb3e |
 | fbshare/main.py | 22845 | bb6bd5c38968b3351d73037300c53bea3c90b3b3dc363373880fc8c0cc0c2a31 |
 | fbshare/monitor.py | 3595 | 460845c73d17c42c404796d8723cc7bbd0bc0bc5bce11c437e4acd2c82a4a56d |
 | fbshare/orderfile.py | 3637 | 261a83a2be5887a832c74e7b958c4dd5208ead7310b72dcb95323f3ab37e516f |
@@ -78,6 +78,7 @@ VERSION, README.md, config.example.json, .gitignore).
 | tests/test_copy10.py | 11448 | 0518008dfcec34a336564c4aeb4b777ef73c17dc1b993152013374710c9354ac |
 | tests/test_copy11.py | 14536 | 0f18dc48eebc11a060f9f03064eedbaf4ac7f3da65b5e9c7750b321aa2afa2ef |
 | tests/test_copy12.py | 16951 | 7b9ae66f566cdcfebf3e1c27253f2088a3ef8d6a5df9dc7ad1cd18f844206a48 |
+| tests/test_copy13.py | 20315 | e76c50e519e83e19f00e291fdb34cc72b6cfbdb4ecc65b13dc59eebed46addbd |
 | tests/test_copy6.py | 9267 | 948a6801f895f1d67cf3f2d5ea8e0186708378b6eab036e5ed09f926348b132a |
 | tests/test_copy7.py | 7460 | daaf3d731a3be891debb6600a8861bb2c4526830aca6a78b0bfc816e57180be2 |
 | tests/test_copy8.py | 9959 | 67438dad18ed4febb85ef436c423adea62517f49c8afaeb47ecd2cb973c83449 |

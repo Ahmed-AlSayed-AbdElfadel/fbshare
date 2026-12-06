@@ -10,6 +10,16 @@ from . import anchors, capture, guards, imagelogic, posturl, winmouse
 from .vision import VisionStop
 
 
+def _refuse_from_anchor(e):
+    """One mapping from an anchor refusal to the reason the machine sees, so the click path and the read path
+    cannot drift apart (req 102, 148, 152)."""
+    if e.why.startswith("anchor_mismatch"):
+        return guards.Refuse("anchor_mismatch")
+    if e.why.startswith("row_not_rendered"):
+        return guards.Refuse("row_not_rendered")
+    return guards.Refuse(e.why)
+
+
 class DriverError(Exception):
     def __init__(self, why):
         super().__init__(why)
@@ -159,7 +169,8 @@ class Driver:
         return tuple(box)
 
     def _click_item(self, name, group, why="click"):
-        """Anchor check, then a click on a random point inside the calibrated box. Returns the point."""
+        """Anchor check, then a click on a random point inside the calibrated box. Returns the point.
+        A content control (the group row) is checked by shape: its pixels are a different group's every run."""
         cal = self._calibration()
         img = self.screen.grab()
         size = img.size
@@ -167,9 +178,9 @@ class Driver:
         if not ok:
             raise guards.Refuse(reason)
         try:
-            box = anchors.verify(cal, name, img)
+            box = anchors.verify_shape(cal, name, img) if name in anchors.CONTENT else anchors.verify(cal, name, img)
         except anchors.AnchorError as e:
-            raise guards.Refuse("anchor_mismatch" if e.why.startswith("anchor_mismatch") else e.why)
+            raise _refuse_from_anchor(e)
         if capture.is_blank(img, tuple(box)):
             raise guards.Refuse("blank_region")
         pt = self.mouse.click_box(tuple(box), self.rng, self.sleep)
@@ -255,7 +266,17 @@ class Driver:
         box = self._item_box("first_result")
         if box is None:
             raise guards.Refuse("target_region_unknown")
-        a = self._read_text(self.screen.grab(), box, self.ROW_QUESTION, reason="row_region_unknown")
+        if box[2] - box[0] < 8:
+            raise guards.Refuse("row_region_unknown")        # a degenerate row box keeps the reason the row read gives
+        cal = self._calibration()
+        img = self.screen.grab()
+        try:
+            anchors.verify_shape(cal, "first_result", img)          # req 152: no row, no click, before any vision call
+        except anchors.AnchorError as e:
+            raise _refuse_from_anchor(e)
+        ink, span, levels = imagelogic.row_shape(img.crop(tuple(box)))
+        self.log("row_shape", "first_result", group=gid_of(group), ink=round(ink, 3), span=round(span, 2), levels=levels)
+        a = self._read_text(img, box, self.ROW_QUESTION, reason="row_region_unknown")
         self.sleep_between(0.4, 1.0)
         b = self._read_text(self.screen.grab(), box, self.ROW_QUESTION, reason="row_region_unknown")
         self.log("row_check", "two reads of the first row", group=gid_of(group), read_a=a[:60], read_b=b[:60])
@@ -358,9 +379,12 @@ class Driver:
         d = self.vision.ask(img, anchor_img, target, take_snapshot=self.screen.grab)
         self.vision_calls += 1
         try:
-            anchors.verify(cal, item, img)
+            if item in anchors.CONTENT:
+                anchors.verify_shape(cal, item, img)
+            else:
+                anchors.verify(cal, item, img)
         except anchors.AnchorError as e:
-            raise guards.Refuse(e.why)
+            raise _refuse_from_anchor(e)
         return d
 
     def _read_text(self, img, box, what, reason="chip_region_unknown"):

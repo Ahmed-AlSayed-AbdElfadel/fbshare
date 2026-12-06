@@ -108,7 +108,7 @@ Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about t
 | 99 | no simulator test | no | - |
 | 100 | test_machine_status.py::test_popup_closed_without_action_100 | no | driver.py, machine.py |
 | 101 | test_requests_extra.py::test_req101_missing_chrome_window_refuses | no | browser.py, machine.py |
-| 102 | test_machine_status.py::test_failure_resets_streak_102 | no | machine.py |
+| 102 | test_machine_status.py::test_failure_resets_streak_102 | no | driver.py, machine.py |
 | 103 | test_machine_status.py::test_session_three_failures_stop_103_105 | no | appsettings.py, machine.py |
 | 104 | no simulator test | no | - |
 | 105 | test_machine_status.py::test_session_three_failures_stop_103_105 | no | - |
@@ -154,7 +154,7 @@ Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about t
 | 145 | test_requests_extra.py::test_req145_corner_stop_and_categories | no | machine.py, store.py, winmouse.py |
 | 146 | test_machine_status.py::test_retry_max_two_with_growing_gaps_146 | no | appsettings.py, machine.py |
 | 147 | test_machine_status.py::test_network_abort_after_retries_147, test_machine_status.py::test_resume_from_checkpoint_147_148 | no | driver.py, machine.py |
-| 148 | test_adapters.py::test_changed_screen_no_click_148, test_adapters.py::test_record_verify_and_mismatch_148, test_machine_status.py::test_resume_from_checkpoint_147_148 | no | anchors.py, calibrate.py, capture.py, machine.py |
+| 148 | test_adapters.py::test_changed_screen_no_click_148, test_adapters.py::test_record_verify_and_mismatch_148, test_machine_status.py::test_resume_from_checkpoint_147_148 | no | anchors.py, calibrate.py, capture.py, driver.py, machine.py |
 | 149 | no simulator test | no | - |
 | 150 | no simulator test | no | - |
 | 151 | test_adapters.py::test_live_low_conf_no_click_151, test_guards.py::test_conf_gate_151, test_guards.py::test_post_click_151_20, test_vision_image.py::test_low_conf_one_retake_then_stop_151 | no | appsettings.py, vision.py |

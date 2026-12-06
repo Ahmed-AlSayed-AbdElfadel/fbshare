@@ -70,7 +70,12 @@ def verify(root, say=print, screen=None, names=None, ask=None):
     (the same walk `calibrate` does): OK when its anchor matches there, MISMATCH when it does not match on its own
     screen, NOT_ON_SCREEN when that screen was never opened.
 
-    Pass = geometry fine, at least one control checked, and none mismatched on its own screen."""
+    Pass = geometry fine, at least one control checked, and none mismatched on its own screen.
+
+    A content control (`anchors.CONTENT`, the first group row) can never match its own calibrated pixels, because the
+    row is a different group's every time. It is reported on its structure instead: `OK first_result (row shape; the
+    name is read at run time)` when a rendered row is in the box, `MISMATCH first_result row_not_rendered...` when the
+    box is empty. So the check answers the same way for any search term, which is how it is run on the laptop."""
     screen = screen or capture
     capture.dpi_aware()
     if ask is None:
@@ -100,6 +105,11 @@ def verify(root, say=print, screen=None, names=None, ask=None):
             continue
         shot = screen.grab()
         try:
+            if name in anchors.CONTENT:
+                anchors.verify_shape(data, name, shot)
+                good.append(name)
+                say("OK " + name + " (row shape; the name is read at run time)")
+                continue
             anchors.verify(data, name, shot)
             good.append(name)
             say("OK " + name)

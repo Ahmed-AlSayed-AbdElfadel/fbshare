@@ -21,6 +21,33 @@ def signature(img, grid=16, levels=8):
 def sig_close(a, b, max_cells=6):
     return a is not None and b is not None and len(a) == len(b) and sum(1 for x, y in zip(a, b) if abs(x - y) > 1) <= max_cells
 
+ROW_INK_MIN, ROW_INK_MAX, ROW_SPAN_MIN = 0.01, 0.98, 0.35
+
+
+def row_shape(img, dark=200):
+    """Req 152 (copy 13): the structure of a group row, without reading it. Returns (ink, span, levels).
+
+    ink = the share of the crop that is ink, span = the share of columns that hold any ink, levels = how many
+    different column ink heights the crop has. A rendered row (an avatar and a name over the row's background) has
+    ink spread across its width and many column heights; an empty list area, a white gap, or one flat block does not.
+    Nothing here looks at what the pixels say, so the answer is the same for every group name."""
+    g = img.convert("L")
+    w, h = g.size
+    if not w or not h:
+        return 0.0, 0.0, 0
+    px = g.load()
+    counts = []
+    for x in range(w):
+        n = 0
+        for y in range(h):
+            if px[x, y] < dark:
+                n += 1
+        counts.append(n)
+    ink = sum(counts) / float(w * h)
+    span = sum(1 for n in counts if n) / float(w)
+    return ink, span, len(set(counts))
+
+
 def work_signature(img, work_box, video_boxes):
     """Req 155: the signature covers the work area only; video boxes inside it are blanked first."""
     inner = [(max(0, x0 - work_box[0]), max(0, y0 - work_box[1]), x1 - work_box[0], y1 - work_box[1]) for x0, y0, x1, y1 in video_boxes]
