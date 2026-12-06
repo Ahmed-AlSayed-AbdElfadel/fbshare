@@ -465,20 +465,25 @@ class TThePostKindIsAQuestion(unittest.TestCase):
 
 
 class TTheBuildIsIdentifiable(unittest.TestCase):
+    """Copy 18 moved the exact marker string to tests/test_copy18.py, because the marker names the build and a new
+    build changes it. What this file keeps is the property that made it useful: a marker exists, `version` prints it,
+    and the copy 17 test file ships with the package."""
+
     def test_the_marker_and_the_copy17_test_file(self):
         import fbshare
-        self.assertEqual(fbshare.MARKER, "review-17")
+        self.assertTrue(fbshare.MARKER.startswith("review-"), "the build marker is missing")
         self.assertTrue(os.path.exists(os.path.join(ROOT, "tests", "test_copy17.py")),
                         "the copy 17 test file is what makes the install confirmable")
 
     def test_version_prints_the_marker(self):
         import contextlib
         import io
+        import fbshare
         from fbshare import main as M
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             M.cmd_version(None)
-        self.assertIn("build: review-17", buf.getvalue())
+        self.assertIn("build: " + fbshare.MARKER, buf.getvalue())
 
 
 class TEveryStopIsVisible(unittest.TestCase):

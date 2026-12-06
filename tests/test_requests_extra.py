@@ -208,7 +208,8 @@ class TReq110(unittest.TestCase):
         def call(model, *a): used.append(model); return json.dumps({"element": "x", "x": 1, "y": 1, "confidence": 0.9, "match": True})
         v = Vision(call, cfg()); v.primary_used = 10 ** 6
         v.ask(object(), object(), "t")
-        self.assertEqual(used[0], cfg()["models"]["fallback"])
+        # copy 18: the fallback that reaches the transport is the real id, not the configured name
+        self.assertEqual(used[0], "gemini-3.1-flash-lite")
 
 class TReq117(unittest.TestCase):
     def test_req117_match_false_is_a_mismatch(self):

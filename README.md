@@ -8,7 +8,7 @@ the post to share (`post_urls`). The run opens that post; a page without it is r
 the post's address); open it in Chrome once and copy the address it lands on.
 
 Commands (Windows Terminal, in the program folder):
-- py -m fbshare.main doctor        checks Python, packages, Chrome, profile, key, calibration
+- py -m fbshare.main doctor        checks Python, packages, Chrome, profile, key, the vision path, calibration
 - py -m fbshare.main audit         clean-state audit (autostart flag, startup entries, signature, secrets, calibration)
 - py -m fbshare.main remove-startup  removes old 3.x startup scripts
 - py -m fbshare.main set-key       saves the Gemini key (hidden prompt, DPAPI)

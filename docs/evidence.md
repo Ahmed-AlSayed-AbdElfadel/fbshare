@@ -26,7 +26,9 @@ A plain `py -m fbshare.main run` writes, under `logs/`:
   `session_abort` line the same way, and an unexpected exception writes a `crash` line with the frame that raised it,
   so why a group stopped is in the log and not only in `attempts.note`. The `post_kind` line carries the kind that was
   read, or `unreadable:<why>` when the kind could not be read and the group stopped instead of sharing.
-- `gemini_chat-<timestamp>.jsonl`: every vision call with model, elapsed seconds, target, confidence and decision.
+- `gemini_chat-<timestamp>.jsonl`: every vision call with the model id, elapsed seconds, target, confidence and
+  decision, and on a failure `error` (the scrubbed type and message), `status` when the HTTP answer was not 200,
+  `timeout`, `slow_call`, or `reply:<why>` when the reply was not the contract. The key never appears in it.
 
 The `dry-windows` harness writes the same lines into `logs/drywindows/wNN/run.jsonl` and `gemini_chat.jsonl`, plus
 `logs/drywindows/summary.md` and `.json`, the table of all windows.
@@ -51,12 +53,14 @@ expected box. A row case passes when two reads of the first group row give the e
 full 20/20: `min_cases` is 20 and the table cannot be all-pass without them.
 
 ## Doctor and preflight (`py -m fbshare.main doctor`, `preflight`)
-Ten lines on Windows: python, PIL, pyautogui, pygetwindow, chrome, chrome_profile, gemini_key, calibration,
+Eleven lines on Windows: python, PIL, pyautogui, pygetwindow, chrome, chrome_profile, gemini_key, vision, calibration,
 live_order, plus `clipboard`. The clipboard line is a real round trip of both shapes the run pastes: an Arabic group
 name and a caption over 80 characters, each written and read back through the Windows clipboard, with the owner's own
 clipboard restored afterwards. The line fails when either comes back different, so a broken clipboard is caught by the
-preflight instead of in the middle of a run. `version` also prints `build: review-17`, which is how an install is
-confirmed on the laptop.
+preflight instead of in the middle of a run. The `vision` line makes one real classify call through the same
+construction the run uses (`HttpVision` plus the text transport), names the model id it used, and prints the last
+call's error when it fails, so the preflight cannot pass on a model the run cannot use. `version` also prints
+`build: review-18`, which is how an install is confirmed on the laptop.
 
 ## Audit (`py -m fbshare.main audit`)
 Version file, no `autostart_live.flag`, no startup entry, no pending order, dedicated Chrome profile, calibration v2,

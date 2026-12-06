@@ -1,3 +1,30 @@
+# 4.0.0 (review copy 18)
+- The vision call names a model the API accepts. `Vision._model()` handed out the configured NAME ("flash",
+  "flash-lite") and `gemini.HttpVision` put that name straight into the request URL, so every call asked Gemini for
+  `models/flash` and got a 404; `http_post` turned that into `RuntimeError("http_404")`, `classify` counted it twice
+  per call, and two calls stopped the group with `vision_failing`. The check at the start of the run used `model_ids`
+  and passed, so the run started and then every vision call failed. `appsettings.resolve_model` is now the one place a
+  name becomes an id, and `Vision.ask`, `Vision.classify`, `HttpVision`, `HttpClassify`, `check_models` and the login
+  check all go through it; `main._load` hands the run settings that already hold ids, so the request URL, the vision
+  log row and the doctor line name the same id. An id passes through unchanged, so a settings.json that holds ids keeps
+  working.
+- Every vision log row now carries the failure: `error` is the scrubbed `Type: message` (never the key), `status` is
+  the HTTP code when the transport has one (`gemini.HttpError` keeps it), `timeout` and `slow_call` name the other two,
+  and a reply that is not the contract records `reply:<why>`. `vision_failing` used to name no cause at all.
+- `doctor` gains a `vision` line that makes one real classify call through the same construction the run uses
+  (`HttpVision` plus the text transport) and prints the last call's error when it fails, so `preflight` cannot pass on a
+  path the run does not use.
+- A broken vision transport no longer costs three groups. A kind read that fails for `vision_failing`,
+  `vision_too_slow` or `vision_limit` stops the session on the first group, and the attempts row keeps the reason
+  (`post_kind_unknown:<why>`); an unreadable kind still costs only its own group. `consecutive_fail_stop` is now wired
+  from settings into the session, so it can be set to 1 and stop after the first failure of any kind, and the summary
+  label follows the setting (`fail_stop` instead of `three_failures`). This is a behaviour change: fewer groups are
+  spent proving a dead transport.
+- A `GlobalLock` that returns NULL frees the clipboard block before `EnvError("clipboard_lock_failed")`, the way the
+  failed `SetClipboardData` path already did.
+- The build marker is `review-18`. The copy 17 test that pinned the literal `review-17` now pins the property (a marker
+  exists and `version` prints it), because the marker names the build; the exact string is pinned here.
+
 # 4.0.0 (review copy 17)
 - The clipboard works on 64-bit Windows. `set_clipboard` called `GlobalAlloc` and `GlobalLock` through `ctypes.windll`
   with no prototype declared, so ctypes assumed a 32-bit int for every return value and argument and truncated the

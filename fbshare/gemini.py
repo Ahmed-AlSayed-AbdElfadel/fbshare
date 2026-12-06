@@ -7,10 +7,12 @@ import time
 import urllib.error
 import urllib.request
 
-from . import guards, secrets_store
+from . import appsettings, guards, secrets_store
+from .appsettings import resolve_model, with_model_ids          # copy 18: the one place a model name becomes an id
 from .vision import VisionStop, parse_reply
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s"
+
 
 PROMPT = (
     "You are looking at a screenshot of a desktop browser. Image 1 is the current screen. "
@@ -50,6 +52,15 @@ def text_of(reply):
         raise VisionStop("reply_empty")
 
 
+class HttpError(RuntimeError):
+    """An HTTP answer that was not 200. The code is kept as an attribute so the vision log can name the status without
+    parsing the message, and the message still reads http_404 for anything that only looks at text."""
+
+    def __init__(self, code):
+        RuntimeError.__init__(self, "http_%s" % code)
+        self.status = int(code)
+
+
 def http_post(url, payload, timeout_s, opener=None):
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
@@ -58,7 +69,7 @@ def http_post(url, payload, timeout_s, opener=None):
         with opener(req, timeout=timeout_s) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
-        raise RuntimeError("http_%s" % e.code)
+        raise HttpError(e.code)
     except (urllib.error.URLError, TimeoutError, OSError):
         raise TimeoutError("vision_timeout")
 
@@ -66,10 +77,11 @@ def http_post(url, payload, timeout_s, opener=None):
 class HttpVision:
     """The transport the laptop passes into vision.Vision. Keys never appear in exceptions or logs."""
 
-    def __init__(self, key=None, opener=None, url=URL):
+    def __init__(self, key=None, opener=None, url=URL, ids=None):
         self.key = key
         self.opener = opener
         self.url = url
+        self.ids = ids or appsettings.DEFAULTS["model_ids"]
 
     def _key(self):
         if self.key:
@@ -82,7 +94,7 @@ class HttpVision:
     def __call__(self, model, snapshot, anchor, target, timeout_s=40.0):
         payload = body(_jpeg_b64(snapshot), _jpeg_b64(anchor, width=480), target)
         t0 = time.monotonic()
-        reply = http_post(self.url % (model, self._key()), payload, timeout_s, self.opener)
+        reply = http_post(self.url % (resolve_model(model, self.ids), self._key()), payload, timeout_s, self.opener)
         elapsed = time.monotonic() - t0
         txt = text_of(reply)
         parse_reply(txt)                      # validate here too: a bad reply is never returned as data
@@ -96,10 +108,11 @@ class HttpClassify:
     what a "which kind of post is this" question needs; the control protocol in HttpVision demands an x/y and a match
     flag for something that has neither."""
 
-    def __init__(self, key=None, opener=None, url=URL):
+    def __init__(self, key=None, opener=None, url=URL, ids=None):
         self.key = key
         self.opener = opener
         self.url = url
+        self.ids = ids or appsettings.DEFAULTS["model_ids"]
 
     def _key(self):
         if self.key:
@@ -110,7 +123,8 @@ class HttpClassify:
         return k
 
     def __call__(self, model, snapshot, question, timeout_s=40.0):
-        return classify(snapshot, question, model, key=self._key(), opener=self.opener, timeout_s=timeout_s)
+        return classify(snapshot, question, resolve_model(model, self.ids), key=self._key(),
+                        opener=self.opener, timeout_s=timeout_s)
 
 
 CHECK_PROMPT = "Answer with the single word OK and nothing else."
@@ -139,7 +153,9 @@ def check_models(cfg, key=None, opener=None):
     key = key or secrets_store.load_key()
     if not key:
         return {"ok": False, "rows": [], "error": "no_gemini_key"}
-    ids = [cfg["model_ids"]["flash"], cfg["model_ids"]["flash-lite"]]
+    names = cfg.get("models") or {}
+    ids = [resolve_model(names.get("primary") or "flash", cfg.get("model_ids")),          # copy 18: the same mapping
+           resolve_model(names.get("fallback") or "flash-lite", cfg.get("model_ids"))]
     rows = [check_model(m, key, opener=opener) for m in ids]
     return {"ok": bool(rows and rows[0]["ok"]), "rows": rows, "error": ""}
 

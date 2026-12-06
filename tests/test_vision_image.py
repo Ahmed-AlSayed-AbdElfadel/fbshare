@@ -61,7 +61,8 @@ class TV(unittest.TestCase):
         s2 = dict(S); s2["vision_limits"] = {"per_session": 99, "per_day": 10, "base_model_switch_pct": 80}
         models = []; v = V.Vision(lambda m, *a: models.append(m) or ok(), s2, clock=Clk())
         for _ in range(10): v.ask("s", "a", "t")
-        self.assertEqual(models[:8], ["flash"] * 8); self.assertEqual(models[8:], ["flash-lite"] * 2)
+        # copy 18: the model that reaches the transport is the id, not the configured name
+        self.assertEqual(models[:8], ["gemini-3.5-flash-lite"] * 8); self.assertEqual(models[8:], ["gemini-3.1-flash-lite"] * 2)
     def test_stale_snapshot_115(self): self.assertTrue(V.fresh_for_click(10, 11)); self.assertFalse(V.fresh_for_click(10, 20))
     def test_20_screen_test_121(self):
         cases = [{"id": i, "snapshot": "s", "anchor": "a", "target": "t", "expect_match": True, "expect_box": (0, 0, 50, 50)} for i in range(20)]

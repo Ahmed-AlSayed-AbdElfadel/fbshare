@@ -77,7 +77,9 @@ Three things must be true before step 10, because the calibration is drawn on on
     If any row is bad it prints `REFUSED: bad_rows_in_source`, the row numbers and why, and imports nothing.
     A list you built by hand still goes in with `py -m fbshare.main groups groups.csv`.
 15. `py -m fbshare.main preflight`
-    Expect `preflight: ready for a dry run`. A failed audit blocks live, not dry.
+    Expect `preflight: ready for a dry run`. A failed audit blocks live, not dry. The doctor block must show
+    `OK vision` with the model id it used: that line is one real classify call through the same path the run uses, so
+    a model name the run cannot use fails here instead of in the middle of a run.
 16. `py -m fbshare.main run`
     Expect `DRY RUN: every step is done except Post. Nothing is published.`, then `N groups this session`, then
     `summary: {...}`, then `dry run only: nothing was posted.`

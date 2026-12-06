@@ -34,6 +34,28 @@ DEFAULTS = {
 }
 
 # HARD limits: (min, max). A local override outside these is clamped. Never loosen a guard (rule from the owner).
+def resolve_model(model, ids=None):
+    """Copy 18: a configured model NAME ("flash") resolved to the id the API accepts ("gemini-3.5-flash-lite").
+    The run used to put the name itself in the request URL, so every vision call asked Gemini for models/flash and got
+    a 404, and the only trace was a `vision_failing` that named no cause. An id passes through unchanged, so a
+    settings.json that already holds ids keeps working. This is the ONE place a name becomes an id: Vision (ask and
+    classify), HttpVision, HttpClassify and check_models all call it."""
+    ids = ids or DEFAULTS["model_ids"]
+    name = str(model or "").strip()
+    if not name:
+        raise RuntimeError("no_model_name")
+    return ids.get(name, name)
+
+
+def with_model_ids(cfg, ids=None):
+    """The run's settings with `models` holding ids, so the request URL, the vision log row and the doctor line all
+    name the same model id. The caller's dict and the defaults are left untouched."""
+    ids = ids or (cfg.get("model_ids") or DEFAULTS["model_ids"])
+    out = dict(cfg)
+    out["models"] = {k: resolve_model(v, ids) for k, v in (cfg.get("models") or {}).items()}
+    return out
+
+
 HARD = {
     "confidence_min": (0.7, 1.0),
     "vision_call_timeout_s": (1, 40),

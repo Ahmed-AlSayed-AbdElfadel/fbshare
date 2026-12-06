@@ -177,6 +177,7 @@ def set_clipboard(text, api=None):
             raise EnvError("clipboard_alloc_failed")
         p = k.GlobalLock(h)
         if not p:
+            k.GlobalFree(h)                       # copy 18: the block is ours until SetClipboardData takes it
             raise EnvError("clipboard_lock_failed")
         ctypes.memmove(p, data.encode("utf-16-le"), size)
         k.GlobalUnlock(h)

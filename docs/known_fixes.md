@@ -122,6 +122,18 @@ Additive only: a new module `fbshare/import342.py` and a new CLI command. Nothin
 | 2 | `calibrate --check` grabs each control once, so a box over a playing reel passed the check and then killed the run. It now grabs the box a second time 1.2 s later and compares it with itself: `UNSTABLE <name> (this box changed between two grabs 1.2 s apart ...)`, the check fails, and the summary keeps its existing shape with one extra line naming the unstable controls. | TCalibrateCheckReportsAMovingBox (5) |
 | why | The first dry window on copy 15: three groups failed in 12 seconds, `attempts.note = screen_not_stable`, no per-group log line, so they died before the first click. Ahmed's per-box motion read confirmed four boxes sit on moving pixels on the post screen. The anchor check before each click is untouched, and no recalibration is needed. | - |
 
+## Copy 18 (the vision call names a model the API accepts)
+
+| item | change | test |
+|---|---|---|
+| 1 | `Vision._model()` returned the configured NAME ("flash", "flash-lite") and `gemini.HttpVision` put it straight into the URL, so every call asked for `models/flash` and got a 404. `appsettings.resolve_model` is now the one mapping (name to id, an id passes through), used by `Vision.ask`, `Vision.classify`, `HttpVision`, `HttpClassify`, `check_models` and the login check, and `main._load` hands the run settings that already hold ids. | test_copy18.py::TTheModelNameBecomesAnId (7), test_vision_image.py::test_model_switch_80pct_111, test_requests_extra.py::TReq110 |
+| 2 | `gemini.HttpError` keeps the HTTP status, and every vision log row records `error` (scrubbed `Type: message`), `status` when there is one, `timeout`, `slow_call`, or `reply:<why>`. | TTheVisionLogNamesTheError (5), TTheLogRowNamesTheStatusAndTheId (3) |
+| 3 | `doctor` makes one real classify call through the same construction the run uses, prints the last call's error when it fails, and `preflight` (which runs doctor) therefore cannot pass on a path the run does not use. | TTheDoctorProvesTheRunsOwnVisionPath (3), TTheDoctorLineNamesTheCause (1) |
+| 4 | A kind read that failed for `vision_failing`, `vision_too_slow` or `vision_limit` now aborts the session on the first group instead of costing three; `consecutive_fail_stop` is wired from settings into `run_session`, and the summary label follows it (`fail_stop`). | TOneDeadTransportDoesNotBurnThreeGroups (4) |
+| 5 | A NULL `GlobalLock` frees the HGLOBAL before raising `clipboard_lock_failed`. | TTheClipboardBlockIsFreed (2) |
+| 6 | The build marker is `review-18`; the copy 17 marker test now pins the property rather than the literal string. | TTheBuildIsIdentifiable (2) |
+| why | The copy 17 dry window failed all three groups with `post_kind_unknown:vision_failing` and no click. Ahmed's probe printed `vision sends {'primary': 'flash'}`, `real ids {'flash': 'gemini-3.5-flash-lite'}`, which is the whole bug: the run asked for a model that does not exist, and the fail-closed kind read was the only reason it stopped instead of clicking. The same failure was underneath copy 16's swallowed `post_kind unknown:VisionStop`. | - |
+
 ## Copy 17 (the clipboard, and a crash that costs one group)
 
 | item | change | test |

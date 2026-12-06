@@ -33,6 +33,8 @@ def run_group(env, group, mode, state=None, order=None):
                 break
             except (VisionStop, guards.Refuse) as e:
                 why = getattr(e, "why", str(e)); cat = "vision" if isinstance(e, VisionStop) else "navigation"
+                if why.startswith("post_kind_unknown:") and why.split(":", 1)[1] in ("vision_failing", "vision_too_slow", "vision_limit"):
+                    raise Abort(why, "vision")     # copy 18: the transport is down for every group, so the session stops here
                 if why in ("anchor_mismatch", "blank_region", "caption_placeholder", "post_outside_box", "low_confidence", "chip_mismatch_A", "chip_mismatch_B", "chip_unreadable", "vision_limit",
                         "target_mismatch", "target_unreadable", "target_region_unknown", "row_region_unknown", "row_not_rendered", "corner_stop"):
                     raise GroupStop(why, cat)                                                                              # req 102, 114, 117, 152
@@ -78,7 +80,9 @@ def run_session(env, store, groups, mode, run_id, max_consecutive=3, resume=None
         except GroupStop as e:
             env.log("group_stop", e.why, group=g["group_id"], category=e.category)     # copy 17: the reason is in the log
             store.record(g["group_id"], "failed", e.category, e.why, env.shot(g), run_id, mode); summary["failed"] += 1; fails += 1
-            if fails >= max_consecutive: summary["aborted"] = "three_failures"; env.alert("session_stopped:three_failures"); break    # req 103
+            if fails >= max_consecutive:                                                                                            # req 103
+                summary["aborted"] = "three_failures" if max_consecutive >= 3 else "fail_stop"                                       # copy 18: the label follows the setting
+                env.alert("session_stopped:" + summary["aborted"]); break
         except Abort as e:
             env.log("session_abort", e.why, group=g["group_id"], category=e.category)
             store.record(g["group_id"], "failed", e.category, e.why, env.shot(g), run_id, mode); summary["failed"] += 1; summary["aborted"] = e.why

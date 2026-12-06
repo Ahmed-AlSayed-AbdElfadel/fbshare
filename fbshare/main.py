@@ -45,13 +45,38 @@ def _load(root):
                     cfg["_notes"] = cfg.get("_notes", []) + ["config.json may not set " + k + " (use settings.json)"]
                     continue
                 cfg[k] = v
-    return cfg
+    return appsettings.with_model_ids(cfg)      # copy 18: "flash" becomes the id the API accepts, everywhere
 
 
 def cmd_version(args):
     say("fbshare " + pkg_version())
     say("build: " + MARKER)
     return 0
+
+
+VISION_CHECK_QUESTION = "Answer with the single word OK and nothing else."
+
+
+def vision_path(cfg, image=None, vision=None):
+    """Copy 18: one real classify call through the SAME construction the run uses (HttpVision plus the text transport),
+    so a model name the run cannot use fails the preflight instead of the middle of a run. Read-only: no window, no
+    click, one small image."""
+    from . import gemini
+    from .vision import Vision, err_text
+    v = vision or Vision(gemini.HttpVision(), cfg, text_call=gemini.HttpClassify())
+    if image is None:
+        from PIL import Image
+        image = Image.new("RGB", (64, 64), "white")
+    try:
+        answer = v.classify(image, VISION_CHECK_QUESTION)
+        return True, "classify ok, %s answered %r" % (v.s["models"]["primary"], str(answer)[:20])
+    except Exception as e:
+        last = ""
+        rows = getattr(v, "log", None) or []
+        if rows and isinstance(rows[-1], dict):
+            last = rows[-1].get("error") or ""
+        detail = "classify failed: " + err_text(e)
+        return False, detail + (" (last call: " + last + ")" if last else "")   # copy 18: the cause, not only the counter
 
 
 def cmd_doctor(args):
@@ -79,6 +104,8 @@ def cmd_doctor(args):
         rows.append(("chrome_profile", e.why, False))
     from . import secrets_store
     rows.append(("gemini_key", "present" if secrets_store.load_key() else "missing: py -m fbshare.main set-key", bool(secrets_store.load_key())))
+    vok, vdetail = vision_path(cfg)
+    rows.append(("vision", vdetail, vok))
     cal = os.path.join(root, "calibration.json")
     rows.append(("calibration", "v2 present" if os.path.exists(cal) else "missing: py -m fbshare.main calibrate", os.path.exists(cal)))
     rows.append(("live_order", "no pending order (dry is the default)", not os.path.exists(os.path.join(root, "live_order.json"))))
@@ -278,7 +305,8 @@ def cmd_run(args):
                       run_id=os.path.basename(log_path), rng=rng, browser=br)
     d.log("start", "dry" if mode != "live" else "live", version=pkg_version())
     say("%d groups this session" % len(groups))
-    summary = machine.run_session(d, st, groups, mode, os.path.basename(log_path), resume=driver.load_resume(root))
+    summary = machine.run_session(d, st, groups, mode, os.path.basename(log_path),
+                                  max_consecutive=int(cfg.get("consecutive_fail_stop", 3)), resume=driver.load_resume(root))
     chat = status.AppendLog(os.path.join(os.path.dirname(log_path), "gemini_chat-%s.jsonl" % os.path.basename(log_path)))
     for row in vision.log:
         chat.add("vision", **row)
@@ -343,7 +371,8 @@ def cmd_login(args):
     chrome.launch(root, name=cfg.get("chrome_profile_dir", "chrome_profile"), lang=cfg.get("chrome_language", "ar"))
     vc = None
     if args.vision_check:
-        vc = lambda img: gemini.classify(img, "Is this a Facebook login or sign-in page, or a logged-in Facebook page? Answer in three words.", cfg["model_ids"]["flash"])
+        vc = lambda img: gemini.classify(img, "Is this a Facebook login or sign-in page, or a logged-in Facebook page? Answer in three words.",
+                                         appsettings.resolve_model((cfg.get("models") or {}).get("primary") or "flash", cfg.get("model_ids")))
     ok, note = chrome.wait_login(root, vision_check=vc)
     say(("login ok: " if ok else "login not confirmed: ") + note)
     return 0 if ok else 1
