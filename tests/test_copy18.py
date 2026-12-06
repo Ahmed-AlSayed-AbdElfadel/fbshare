@@ -234,17 +234,21 @@ class TTheClipboardBlockIsFreed(unittest.TestCase):
 
 
 class TTheBuildIsIdentifiable(unittest.TestCase):
+    """Copy 19 moved the exact marker string to tests/test_copy19.py, because the marker names the build. What stays
+    here is the property: a marker exists, `version` prints it, and the copy 18 test file ships."""
+
     def test_the_marker_and_the_copy18_test_file(self):
         import fbshare
-        self.assertEqual(fbshare.MARKER, "review-18")
+        self.assertTrue(fbshare.MARKER.startswith("review-"), "the build marker is missing")
         self.assertTrue(os.path.exists(os.path.join(ROOT, "tests", "test_copy18.py")))
 
     def test_version_prints_the_marker(self):
+        import fbshare
         from fbshare import main as M
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             M.cmd_version(None)
-        self.assertIn("build: review-18", buf.getvalue())
+        self.assertIn("build: " + fbshare.MARKER, buf.getvalue())
 
 
 def _img():

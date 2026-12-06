@@ -127,7 +127,7 @@ def build(moving=()):
 
     def fake(model, snap, anchor, target, timeout):
         asks.append(target)
-        if "FIRST row" in target or "chip" in target:
+        if "row of the group list" in target or "chip" in target:
             return json.dumps({"element": state["typed"], "x": 60, "y": 70, "confidence": 0.9, "match": True})
         return json.dumps({"element": "reel", "x": 250, "y": 75, "confidence": 0.9, "match": True})
 

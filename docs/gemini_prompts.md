@@ -17,16 +17,27 @@ Rules applied to the reply: it must parse as that exact object (five fields, 0 <
 Confidence under 0.7 gets one retake, then the group stops. `match: false` stops the group. A call over 40 s is
 treated as a failure.
 
-## 2. Read the first group row (the target check, two separate calls)
-Same two images; the crop is the calibrated box of the first group row and `<TARGET>` is
-`Read the group name in the FIRST row of the group list, the row this program is about to click. Put only that name,
-exactly as written. Do not read the search field.` The reply's `element` text is compared with the planned group name
-twice, from two separate screenshots (`guards.row_guard`), and the row is clicked only when both reads match. The
-search box text is never used as evidence. An unreadable row stops the group as `target_unreadable`, a different row
-as `target_mismatch`, and neither clicks anything.
+## 2. Read a group row (the target check)
+One image, the crop of that row, and the question
+`Read the group name in this row of the group list. Answer with that name only, exactly as written, and nothing else.
+Do not read the search field.`
+
+This is a QUESTION, not a control search: it goes through `Vision.classify`, the text transport, which asks for words
+and has no `x`, `y` or `match` field, so a reply here can never be an `anchor_mismatch` and the question is never
+handed in as a target. Only the crop is sent, so the search field that holds the name being read is out of view.
+
+Every visible row is read in turn, top to bottom. Row 1 is the calibrated `first_result` box and is always read twice,
+from two separate screenshots. A row below it is derived from the calibrated row pitch, costs one read, and gets a
+second read only when the first one equals the planned group name; the row is clicked only when both reads match
+(`guards.row_matches`, the same comparison `guards.row_guard` raises on). An answer that is empty, longer than 120
+characters, equal to the question or inside it is not a read: one retake, then `target_unreadable`. A list where no
+visible row matches stops the group as `target_not_in_list` (or `target_mismatch` when only row 1 was read), and
+nothing is clicked.
 
 ## 2b. Read the selected group chip (extra check, only where a chip was calibrated)
-Same prompt and the same two-call comparison, with `<TARGET>` = `the selected group chip` (`guards.chip_guard`). This
+The same question form and the same two-call comparison, with
+`Read the group name on the selected chip above the search field. Answer with that name only, exactly as written, and
+nothing else.` (`guards.chip_guard`). This
 runs only when the calibration recorded a chip, which this UI does not have; it is never the only target check.
 
 ## 3. Model access check (read-only, no image, before every run)

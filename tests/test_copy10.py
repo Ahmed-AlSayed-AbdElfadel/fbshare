@@ -204,17 +204,17 @@ class TCalibrationPrompts(unittest.TestCase):
                 self.i += 1
                 return (50, 50) if self.i % 2 else (150, 100)
 
-        order = list(anchors.ITEMS)
+        order = list(anchors.ITEMS + anchors.OPTIONAL)        # copy 19: the optional row pitch box is offered too
         state = {"n": 0}
 
         def ask(prompt):
             name = order[state["n"]]
             state["n"] += 1
-            return "s" if name in ("chip", "next_button") else ""
+            return "s" if name in ("chip", "next_button", "second_result") else ""
 
         calibrate.run(root, say=said.append, screen=S(), mouse=M(), ask=ask, sleep=lambda s: None, seconds=0, kind="reel")
         printed = [line for line in said if line.startswith("control: ")]
-        self.assertEqual(len(printed), 8)
+        self.assertEqual(len(printed), 9)
         for name in ("share_button", "share_dialog", "search_field", "first_result", "caption_box", "post_button"):
             self.assertTrue(any(line.startswith("control: " + name + "  -  ") for line in printed), name)
 
@@ -240,9 +240,9 @@ class TCalibrationSkips(unittest.TestCase):
                 self.i += 1
                 return (50, 50) if self.i % 2 else (150, 100)
 
-        skip = {"chip", "next_button"}
+        skip = {"chip", "next_button", "second_result"}
         state = {"n": 0}
-        order = list(anchors.ITEMS)
+        order = list(anchors.ITEMS + anchors.OPTIONAL)
 
         def ask(prompt):
             name = order[state["n"]]

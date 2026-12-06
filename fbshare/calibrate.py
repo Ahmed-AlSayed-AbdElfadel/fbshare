@@ -14,6 +14,7 @@ CONTROL_AR = {
     "share_dialog": 'شاشة "مشاركة في مجموعة" اللي بتفتح بعد "مشاركة": حط المربع على عنوانها فوق، مش على صف جروب',
     "search_field": 'خانة البحث اللي فوق في نفس الشاشة',
     "first_result": 'أول صف جروب في القايمة تحت خانة البحث (اسم الجروب اللي هيتشارك فيه)',
+    "second_result": 'اختياري: تاني صف جروب تحت الأول (بيدي المسافة بين الصفوف، ومش مطلوب)', 
     "caption_box": 'مربع الكابشن الفاضي في شاشة "إنشاء منشور"',
     "post_button": 'الزر الأزرق "نشر" اللي تحت (متضغطوش دلوقتي)',
     # the two optional controls: a skip hint, not a pointing instruction
@@ -36,6 +37,7 @@ SCREEN_AR = {
     "share_dialog": 'من البوست اضغط "مشاركة" لحد ما شاشة "مشاركة في مجموعة" تفتح',
     "search_field": 'سيب شاشة "مشاركة في مجموعة" مفتوحة',
     "first_result": 'اكتب اسم أي جروب في خانة البحث لحد ما القايمة تبان تحتها',
+    "second_result": 'نفس الشاشة، تاني صف في القايمة',
     "chip": 'اختار الجروب، لو فيه شريحة اسمها',
     "next_button": 'نفس الشاشة، لو فيه زر "التالي"',
     "caption_box": 'كمّل لحد شاشة "إنشاء منشور"',
@@ -112,7 +114,7 @@ def verify(root, say=print, screen=None, names=None, ask=None, sleep=None, stabi
         say("geometry failed: the per-control check was not run")
         return 1
     say("geometry: ok (%dx%d)" % (img.size[0], img.size[1]))
-    todo = list(names or [n for n in anchors.ITEMS if n in data["items"]])
+    todo = list(names or [n for n in (anchors.ITEMS + anchors.OPTIONAL) if n in data["items"]])
     good, mismatch, not_opened, unstable = [], [], [], []
     for name in todo:
         say("")
@@ -189,12 +191,94 @@ def report_fields(data, root, cfg=None):
     }
 
 
+def _add_refusal(data, name, box, size):
+    """Copy 19: why this one new box cannot join this calibration, or "" when it can.
+
+    Only `second_result` exists today, and it has one job: measure the row pitch under `first_result`. So it has to be
+    the row below it, in the same column, with a plausible gap. A box that is really row 1 again, or a box five rows
+    down, would give the run a pitch that reads between two rows and reports `target_not_in_list` while the planned
+    group is one row down, which is a worse failure than having no pitch at all."""
+    if not anchors.box_ok(box, size):
+        return "box_out_of_screen"
+    if name != "second_result":
+        return ""
+    first = (data.get("items") or {}).get("first_result", {}).get("box")
+    if not first:
+        return "first_result_not_calibrated"
+    x1, y1, x2, y2 = [int(v) for v in box]
+    fx1, fy1, fx2, fy2 = [int(v) for v in first]
+    height = fy2 - fy1
+    if y1 < fy2 - 4:
+        return "second_result_not_below_first_result"
+    pitch = y1 - fy1
+    if pitch < max(8, height // 2) or pitch > 4 * height:
+        return "second_result_pitch_out_of_range"
+    if abs(x1 - fx1) > 12 or abs(x2 - fx2) > 12:
+        return "second_result_not_aligned_with_first_result"
+    if abs((y2 - y1) - height) > 8:
+        return "second_result_height_differs"
+    return ""
+
+
+def add_control(root, name, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, seconds=6):
+    """Copy 19: add ONE optional box to the calibration the run already uses, and leave every other box exactly as it
+    is. Ahmed should not redraw six boxes to measure one row pitch.
+
+    Safety: only an OPTIONAL control can be added this way (a required one is a full calibration, never a top-up); the
+    file must already be a complete v2 calibration; the screen and the Chrome window must still be the ones the file
+    was made on, because every box in it is only meaningful there; the new box is validated before anything is
+    written; and the previous file is kept as calibration.json.bak, so the add is undone by copying it back."""
+    path = os.path.join(root, "calibration.json")
+    if name not in anchors.OPTIONAL:
+        raise anchors.AnchorError("not_optional:" + name)
+    data = anchors.load(path)
+    missing = [n for n in anchors.ITEMS if n not in data["items"]]
+    if missing:
+        raise anchors.AnchorError("calibration_incomplete:" + ",".join(missing))
+    screen = screen or capture
+    if mouse is None:
+        from . import winmouse as mouse
+    capture.dpi_aware()
+    img = screen.grab()
+    rect = screen.window_rect("facebook") if hasattr(screen, "window_rect") else None
+    ok, why = anchors.geometry_ok(data, img.size, rect)
+    if not ok:
+        raise anchors.AnchorError(why)          # the existing boxes are only meaningful on the screen they were drawn on
+    say(prompt_for(name))
+    ans = ask("press Enter when the control is on screen (s = skip): ").strip().lower()
+    if ans == "s":
+        say("  skipped, nothing changed")
+        return 0
+    _wait(seconds, sleep, say, "move the mouse to the TOP-LEFT corner of the control and hold it still")
+    x1, y1 = mouse.pos()
+    _wait(seconds, sleep, say, "now the BOTTOM-RIGHT corner")
+    x2, y2 = mouse.pos()
+    box = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
+    why = _add_refusal(data, name, box, img.size)
+    if why:
+        raise anchors.AnchorError(why)
+    shot = screen.grab()
+    had = name in data["items"]
+    with open(path, "rb") as f:
+        before = f.read()
+    with open(path + ".bak", "wb") as f:      # undo is copying this back
+        f.write(before)
+    anchors.record(data, name, box, shot)
+    anchors.save(path, data)
+    anchor_dir = os.path.join(root, "anchors")
+    os.makedirs(anchor_dir, exist_ok=True)
+    shot.crop(anchors.inner_box(box)).save(os.path.join(anchor_dir, name + ".png"))
+    say("  %s %s saved, the other %d controls are untouched" % (name, "replaced" if had else "box", len(data["items"]) - 1))
+    say("previous file kept as " + path + ".bak")
+    return 0
+
+
 def run(root, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, seconds=6, names=None, kind="normal"):
     screen = screen or capture
     if mouse is None:
         from . import winmouse as mouse
     capture.dpi_aware()
-    names = names or anchors.ITEMS
+    names = names or (anchors.ITEMS + anchors.OPTIONAL)     # copy 19: the optional row pitch box is offered, not required
     img = screen.grab()
     rect = screen.window_rect("facebook") if hasattr(screen, "window_rect") else None
     from . import chrome

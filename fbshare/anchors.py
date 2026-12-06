@@ -13,6 +13,10 @@ ITEMS = ("share_button", "share_dialog", "search_field", "first_result", "chip",
 # own name and avatar, so an exact picture comparison would refuse every group except the one calibrated. These are
 # checked by shape instead, and the row's identity is the two vision reads before the click.
 CONTENT = ("first_result",)
+# Copy 19: the row directly below `first_result`. Optional, so an existing calibration keeps working: it gives the row
+# PITCH, and the pitch is what lets the run read and click the second, third and fourth visible row instead of only the
+# first. Facebook's group search ranks other groups first for a long name, so the first row alone could never match.
+OPTIONAL = ("second_result",)
 
 
 class AnchorError(Exception):
@@ -64,7 +68,7 @@ def inner_box(box, margin=6):
 
 def record(data, name, box, img, margin=6):
     """Store the box and the signature of the control inside it. The anchor is the inner area of the box."""
-    if name not in ITEMS:
+    if name not in ITEMS and name not in OPTIONAL:
         raise AnchorError("unknown_item:" + name)
     if not box_ok(box, img.size):
         raise AnchorError("box_out_of_screen")

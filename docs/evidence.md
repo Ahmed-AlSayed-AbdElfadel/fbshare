@@ -13,7 +13,9 @@ signed single-use order and confidence >= 0.7, an anchor mismatch or a moved win
 the page's own post from `config.json` `post_urls` and refuses before touching a window when a page has none
 (`post_url_missing:<page>`), no code path navigates to a `/groups/` URL, the group row is
 read twice before it is clicked and a different or unreadable row stops the group (`target_mismatch`,
-`target_unreadable`) with no click, a name two groups share is posted once, in the first planned group, with the later ones skipped as `duplicate_name`, a calibrated
+`target_unreadable`) with no click, a name read is a question answered in words and an answer that is the question
+is not a read, every visible row is read and only a row that two reads both call the plan is clicked (a list where
+none matches stops as `target_not_in_list`), a name two groups share is posted once, in the first planned group, with the later ones skipped as `duplicate_name`, a calibrated
 chip is a second check on top of the row and never the only one, three failures stop the session, verification or a
 restriction aborts, the order id cannot be replayed, the audit fails on a flag or a tampered file.
 They do not prove any real screen, mouse, Chrome or Gemini behaviour.
@@ -35,9 +37,12 @@ The `dry-windows` harness writes the same lines into `logs/drywindows/wNN/run.js
 
 Shots go to `dryrun_shots/<YYYY-MM-DD>/<HHMMSS>-<nn>-<group_id>-<tag>.jpg`, one file per shot, the group id in the
 name, so every picture is attributable without the log. Three tags exist:
-- `row_click`: the first group row, taken just before that row is clicked. This is the picture to compare with the
-  planned name; it shows the search field and the row that was actually there.
+- `row_click`: the group row that is about to be clicked, taken just before the click. This is the picture to compare
+  with the planned name; it shows the search field and the row that was actually there. It is row 1 when the plan is in
+  row 1, and the `row_check` line next to it says which row it was.
 - `composer`: the composer with the caption in it, taken at the end of the preview step.
+- `anchor_refused`: the screen at the moment an anchor refused after its retry, with the control's name in the
+  `anchor_refused` log row. It shows whether the control was dimmed or hidden when it was looked at.
 - `shot`: the end-of-group screen, taken when the group's result is recorded. Its path is also stored in the
   `attempts.shot` column of `fbshare.sqlite` next to the group id, result, run id and mode.
 

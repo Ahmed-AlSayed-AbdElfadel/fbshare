@@ -137,7 +137,7 @@ def build(rows=None, display="", reads=None):
     def fake(model, snap, anchor, target, timeout):
         asks.append(target)
         all_snaps.append((target, snap.size))
-        if "FIRST row" in target or "chip" in target:
+        if "row of the group list" in target or "chip" in target:
             crops.append(anchor.size)
             snaps.append(snap.size)
             read = state["reads"].get(state["display"], state["display"])
@@ -239,7 +239,7 @@ class TRowRefusals(unittest.TestCase):
             dr._step_select_group(group("1000001", "mybag", NAME_A))
         self.assertEqual(c.exception.why, "row_not_rendered")
         self.assertEqual(clicks, [])
-        self.assertFalse([a for a in asks if "FIRST row" in a], "a row read ran on an empty list")
+        self.assertFalse([a for a in asks if "row of the group list" in a], "a row read ran on an empty list")
 
     def test_one_flat_block_is_not_a_rendered_row(self):
         dr, state, screen, clicks, asks, root = build(rows={NAME_A: FLAT})
@@ -396,7 +396,7 @@ class TASparseRowIsAValidRow(unittest.TestCase):
         self.assertEqual(anchors.verify_shape(cal, "first_result", shot(SPARSE)), list(ROW_BOX))
         dr._step_select_group(group("1000001", "mybag", NAME_A))
         self.assertIn(ROW_BOX, clicks, "a valid sparse row was not clicked")
-        self.assertTrue([a for a in asks if "FIRST row" in a], "the row was never read")
+        self.assertTrue([a for a in asks if "row of the group list" in a], "the row was never read")
 
 
 class TWhatTheShapeGateCannotSee(unittest.TestCase):
@@ -413,7 +413,7 @@ class TWhatTheShapeGateCannotSee(unittest.TestCase):
             dr._step_select_group(group("1000001", "mybag", NAME_A))
         self.assertEqual(c.exception.why, "target_mismatch" if read else "target_unreadable")
         self.assertEqual(clicks, [], "a row was clicked on a screen that is not the group")
-        self.assertTrue([a for a in asks if "FIRST row" in a], "the row was refused without a single read")
+        self.assertTrue([a for a in asks if "row of the group list" in a], "the row was refused without a single read")
         return c.exception.why
 
     def test_a_loading_spinner_passes_the_gate_and_the_reads_refuse_it(self):
@@ -430,12 +430,13 @@ class TTheRowQuestionCannotParrotTheQuery(unittest.TestCase):
     def test_the_question_names_no_group_and_excludes_the_search_field(self):
         dr, state, screen, clicks, asks, root = build()
         q = dr.ROW_QUESTION
-        self.assertIn("FIRST row", q)
+        self.assertIn("row of the group list", q)     # copy 19: the row that is read is the row passed in, not row 1
         self.assertIn("Do not read the search field", q)
         self.assertNotIn(NAME_A, q)
         self.assertNotIn(NAME_B, q)
         dr._step_select_group(group("1000001", "mybag", NAME_A))
-        self.assertEqual([a for a in asks if "FIRST row" in a], [q, q], "the row was read with something but the constant question")
+        self.assertEqual([a for a in asks if "row of the group list" in a], [q, q],
+                         "the row was read with something but the constant question")
         for a in asks:
             self.assertNotIn(NAME_A, a, "the planned group name reached the vision prompt: the model could parrot it")
 

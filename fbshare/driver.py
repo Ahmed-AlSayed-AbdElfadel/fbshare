@@ -7,6 +7,7 @@ import random
 import time
 
 from . import anchors, capture, guards, imagelogic, posturl, winmouse
+from .screens import CHIP_QUESTION, ROW_QUESTION
 from .vision import VisionStop
 
 
@@ -236,7 +237,8 @@ class Driver:
 
     def _click_item(self, name, group, why="click"):
         """Anchor check, then a click on a random point inside the calibrated box. Returns the point.
-        A content control (the group row) is checked by shape: its pixels are a different group's every run."""
+        A content control (the group row) is checked by shape: its pixels are a different group's every run.
+        Copy 19: the check gets one more look before it refuses, and a refusal names the control."""
         cal = self._calibration()
         img = self.screen.grab()
         size = img.size
@@ -246,11 +248,46 @@ class Driver:
         try:
             box = anchors.verify_shape(cal, name, img) if name in anchors.CONTENT else anchors.verify(cal, name, img)
         except anchors.AnchorError as e:
+            if not e.why.startswith("anchor_mismatch"):
+                raise _refuse_from_anchor(e)
+            box = self._anchor_retry(cal, name, group, e.why)
+        return self._click_box(box, name, group, why)
+
+    def _anchor_retry(self, cal, name, group, why):
+        """Copy 19: one more look before refusing. A short pause, then, for a control that lives over playing video, a
+        pointer move that wakes its overlay, then a fresh grab and the same exact check. A hover is not a click and the
+        click still needs a full match, so nothing here is loosened: a control that is not provably there is not
+        clicked. Ahmed's copy 18 log: the same share_button box passed once and refused twice on one post."""
+        self.log("anchor_retry", name, group=gid_of(group), why=why)
+        self.sleep_between(0.8, 1.2)
+        box = (cal.get("items") or {}).get(name, {}).get("box")
+        if name == "share_button" and box and hasattr(self.mouse, "hover_box"):
+            try:
+                self.mouse.hover_box(tuple(box), self.rng, self.sleep)
+            except Exception:
+                pass                                   # a hover that fails leaves the retry exactly as it was
+            self.sleep_between(0.5, 0.9)
+        img = self.screen.grab()
+        try:
+            return anchors.verify_shape(cal, name, img) if name in anchors.CONTENT else anchors.verify(cal, name, img)
+        except anchors.AnchorError as e:
+            # Copy 19: the screen that refused, kept next to the group. A control that is dimmed or hidden over
+            # playing video is visible in this picture, which is the difference between "the anchor moved" and "the
+            # control was not drawn when it was looked at".
+            shot = self.shot(group, "anchor_refused")
+            self.log("anchor_refused", name, group=gid_of(group), why=e.why, shot=shot)
             raise _refuse_from_anchor(e)
+
+    def _click_box(self, box, control, group, why="click"):
+        """A click on a random point inside a box that was already verified, either calibrated or derived from the
+        calibrated row pitch and shape-checked. One place, so a derived row is clicked exactly like a calibrated one."""
+        if not box or len(box) != 4:
+            raise guards.Refuse("target_region_unknown")
+        img = self.screen.grab()
         if capture.is_blank(img, tuple(box)):
             raise guards.Refuse("blank_region")
         pt = self.mouse.click_box(tuple(box), self.rng, self.sleep)
-        self.log(why, name, group=gid_of(group), x=pt[0], y=pt[1], box=list(box))
+        self.log(why, control, group=gid_of(group), x=pt[0], y=pt[1], box=list(box))
         self.sleep_between(0.4, 1.1)
         return pt
 
@@ -335,39 +372,90 @@ class Driver:
         self._click_item("search_field", group, "share_dialog")
         return {}
 
-    ROW_QUESTION = ("Read the group name in the FIRST row of the group list, the row this program is about to click. "
-                    "Put only that name, exactly as written. Do not read the search field.")
+    ROW_QUESTION = ROW_QUESTION          # copy 19: one definition, in `screens`, shared with the 20-screen table
+    CHIP_QUESTION = CHIP_QUESTION
+    MAX_ROWS = 3                  # copy 19: visible rows read per group, against the per-session vision budget
+
+    def row_boxes(self, cal, img):
+        """The visible group rows, top to bottom. Row 1 is the calibrated `first_result`. The pitch comes from the
+        optional `second_result` box, so nothing is guessed: without it there is exactly one row, which is exactly the
+        pre-copy-19 behaviour."""
+        first = self._item_box("first_result")
+        if not first:
+            return []
+        boxes = [tuple(first)]
+        height = int(first[3]) - int(first[1])
+        second = self._item_box("second_result")
+        if not second:
+            # Copy 19: no measured pitch, no derived rows. The gap between two rows is not the row's height, and a
+            # guessed pitch would read a box that sits between two rows: it could never match, and the run would say
+            # "not in the list" while the plan was one row down. Row 1 only, exactly as before.
+            self.log("row_pitch", "not calibrated, one row is read", source="not_calibrated")
+            return boxes
+        pitch, source = int(second[1]) - int(first[1]), "second_result"
+        if pitch < max(8, height // 2) or pitch > 4 * height:
+            self.log("row_pitch", "not used (pitch %d for a row height of %d)" % (pitch, height), source=source)
+            return boxes
+        self.log("row_pitch", "row pitch %d" % pitch, source=source)
+        y = int(first[1])
+        for _ in range(self.MAX_ROWS - 1):
+            y += pitch
+            box = (int(first[0]), y, int(first[2]), y + height)
+            if box[3] > img.size[1]:
+                break
+            boxes.append(box)
+        return boxes
 
     def _step_select_group(self, group):
-        """Req 152 (copy 10): the group ROW decides which group is opened, never the text typed in the search field.
-        Two independent reads of the row, from two fresh screenshots, must both equal the planned group name, and
-        only then is the row clicked. An unreadable or different row stops the group before any click."""
+        """Req 152 (copy 10), copy 19: the group ROW decides which group is opened, never the search field.
+        Every visible row is read twice, and the row that BOTH reads call the planned name is the row that is clicked.
+        Facebook's search ranks other groups first for a long name, so the first row alone could never match; a list
+        where no visible row matches stops the group as `target_not_in_list`, and nothing is clicked."""
         name = group.get("name") or ""
         self.mouse.type_text(name)
         self.log("type", "group_name", group=gid_of(group))
         self.sleep_between(1.5, 2.5)
-        box = self._item_box("first_result")
-        if box is None:
-            raise guards.Refuse("target_region_unknown")
-        if box[2] - box[0] < 8:
-            raise guards.Refuse("row_region_unknown")        # a degenerate row box keeps the reason the row read gives
         cal = self._calibration()
         img = self.screen.grab()
+        ok, reason = anchors.geometry_ok(cal, img.size, self.screen.window_rect("facebook") if hasattr(self.screen, "window_rect") else None)
+        if not ok:
+            raise guards.Refuse(reason)
+        boxes = self.row_boxes(cal, img)
+        if not boxes:
+            raise guards.Refuse("target_region_unknown")
+        if boxes[0][2] - boxes[0][0] < 8:
+            raise guards.Refuse("row_region_unknown")        # a degenerate row box keeps the reason the row read gives
         try:
-            anchors.verify_shape(cal, "first_result", img)          # req 152: no row, no click, before any vision call
+            anchors.verify_shape(cal, "first_result", img)          # req 152: no row, no click, before any read
         except anchors.AnchorError as e:
             raise _refuse_from_anchor(e)
-        ink, span, levels = imagelogic.row_shape(img.crop(tuple(box)))
+        ink, span, levels = imagelogic.row_shape(img.crop(tuple(boxes[0])))
         self.log("row_shape", "first_result", group=gid_of(group), ink=round(ink, 3), span=round(span, 2), levels=levels)
-        a = self._read_text(img, box, self.ROW_QUESTION, reason="row_region_unknown")
-        self.sleep_between(0.4, 1.0)
-        b = self._read_text(self.screen.grab(), box, self.ROW_QUESTION, reason="row_region_unknown")
-        self.log("row_check", "two reads of the first row", group=gid_of(group), want=name, read_a=a[:60], read_b=b[:60])
-        guards.row_guard(a, b, name)
-        shot = self.shot(group, "row_click")          # the row that is about to be clicked, before the click
-        self.log("row_click", "the row that is about to be clicked", group=gid_of(group), want=name, shot=shot)
-        self._click_item("first_result", group, "select_group")
-        return {}
+        self.log("rows", "visible rows for this group", group=gid_of(group), count=len(boxes))
+        for i, box in enumerate(boxes):
+            if i and not imagelogic.row_ok(img, box)[0]:
+                break                                        # the list ends above this derived row
+            a = self._read_text(img, box, self.ROW_QUESTION, reason="row_region_unknown")
+            b = None
+            if i == 0 or guards.norm(a) == guards.norm(name):
+                self.sleep_between(0.4, 1.0)                 # row 1 always gets two reads, as it always did
+                b = self._read_text(self.screen.grab(), box, self.ROW_QUESTION, reason="row_region_unknown")
+            if b is None:
+                self.log("row_read", "row %d of %d, one read" % (i + 1, len(boxes)), group=gid_of(group),
+                         want=name, read_a=a[:60])
+                continue
+            self.log("row_check", "two reads of row %d of %d" % (i + 1, len(boxes)), group=gid_of(group),
+                     want=name, read_a=a[:60], read_b=b[:60])
+            if guards.row_matches(a, b, name):
+                shot = self.shot(group, "row_click")      # the row that is about to be clicked, before the click
+                self.log("row_click", "row %d of %d is the plan" % (i + 1, len(boxes)), group=gid_of(group),
+                         want=name, shot=shot)
+                self._click_box(box, "first_result", group, "select_group")
+                return {}
+            if (guards.norm(a) != guards.norm(b)
+                    and not (guards.shares_something(a, name) or guards.shares_something(b, name))):
+                raise guards.Refuse("target_unreadable")     # two different answers, neither near the plan: not a row
+        raise guards.Refuse("target_mismatch" if len(boxes) == 1 else "target_not_in_list")
 
     def _step_confirm_group(self, group):
         """Req 152: the target was already confirmed on the group row, before the click, by `_step_select_group`.
@@ -382,8 +470,8 @@ class Driver:
         if box is None:
             self._say_once("chip", "not_calibrated")
         else:
-            a = self._read_text(self.screen.grab(), box, "the selected group chip")
-            b = self._read_text(self.screen.grab(), box, "the selected group chip")
+            a = self._read_text(self.screen.grab(), box, self.CHIP_QUESTION)
+            b = self._read_text(self.screen.grab(), box, self.CHIP_QUESTION)
             guards.chip_guard(a, "", want, b)
             self.log("confirm_group", want, group=gid_of(group), chip=a)
             out.update(chip_checked=True, name_matches=True, chip=a)
@@ -473,21 +561,37 @@ class Driver:
             raise _refuse_from_anchor(e)
         return d
 
-    def _read_text(self, img, box, what, reason="chip_region_unknown", full_screen=False, require_match=True):
-        """A text read of one region. Uses vision with a text target; a low confidence stops the group (req 152).
-        `reason` names the region that was missing: a row read never reports itself as a chip read.
+    def _read_text(self, img, box, what, reason="chip_region_unknown"):
+        """A NAME read of one region, through the text transport (copy 19): a question, a short answer, no coordinates
+        and no match flag. `ask` was the wrong tool: it tells the model to find a control named by the question, so
+        "answer with the target string" was a natural answer, and Ahmed's copy 18 log shows the row read coming back as
+        the question text itself with match true.
 
-        Copy 15: `img` is the whole screen, but the model gets the CROP only unless `full_screen` is asked for. The row
-        and the chip decide a group name, and the search field on the same screen holds that name, so a read that can
-        see the field can answer with the query instead of the row. The prompt instruction stays as the second line of
-        defence, not the only one. A retake re-crops, so a retry cannot widen the view."""
+        The crop only, never the screen: the search field on the same screen holds the name being looked for.
+        An answer that is empty, too long, the question echoed back, or shares no character with the planned name is
+        not a read: one retake on a fresh grab, then the region is unreadable. Nothing is guessed."""
         if not box or box[2] - box[0] < 8:
             raise guards.Refuse(reason)
-        crop = img.crop(box)
-        take = self.screen.grab if full_screen else (lambda: self.screen.grab().crop(box))
-        d = self.vision.ask(img if full_screen else crop, crop, what, take_snapshot=take, require_match=require_match)
-        self.vision_calls += 1
-        return d.get("element") or ""
+        for attempt in (1, 2):
+            shot = img if attempt == 1 else self.screen.grab()
+            answer = self.vision.classify(shot.crop(tuple(box)), what)
+            self.vision_calls += 1
+            if self._name_answer_ok(answer, what):
+                return answer
+            self.log("read_unusable", str(answer)[:40], attempt=attempt)
+        raise guards.Refuse("target_unreadable" if reason == "row_region_unknown" else "chip_unreadable")
+
+    @staticmethod
+    def _name_answer_ok(answer, question):
+        """Copy 19: is this answer a name, or the question coming back? A real name is short and is not a piece of the
+        question. This is the copy 18 bug: the row read answered with the question text itself, and `ask` accepted it
+        because the question was handed to it as a target."""
+        a = (answer or "").strip()
+        if not a or len(a) > 120:
+            return False
+        q = " ".join((question or "").lower().split())
+        low = " ".join(a.lower().split())
+        return not (low and q and (low in q or q in low))
 
 
 def load_resume(root):

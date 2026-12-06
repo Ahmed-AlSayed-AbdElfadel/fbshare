@@ -1,6 +1,6 @@
 # Test list
 
-413 tests, 413 pass, 0 fail.
+455 tests, 455 pass, 0 fail.
 
 Run everything with: `python3 tests/run_all.py`. Request numbers come from the test name.
 
@@ -214,208 +214,250 @@ Run everything with: `python3 tests/run_all.py`. Request numbers come from the t
 | 206 | test_copy18.py | TTheVisionLogNamesTheError::test_a_reply_that_is_not_the_contract_records_its_reason | PASS | - |  |
 | 207 | test_copy18.py | TTheVisionLogNamesTheError::test_a_timeout_is_named_timeout | PASS | - |  |
 | 208 | test_copy18.py | TTheVisionLogNamesTheError::test_the_error_text_is_scrubbed_and_short | PASS | - |  |
-| 209 | test_copy6.py | TCalibrationReport::test_calibration_kind_is_recorded_for_reel | PASS | - |  |
-| 210 | test_copy6.py | TCalibrationReport::test_calibration_writes_the_report_fields_and_anchor_images | PASS | - |  |
-| 211 | test_copy6.py | TPostKind::test_calibration_of_another_kind_is_refused | PASS | - |  |
-| 212 | test_copy6.py | TPostKind::test_matching_kind_passes | PASS | - |  |
-| 213 | test_copy6.py | TPostKind::test_observed_kind_must_match_the_configured_kind | PASS | - |  |
-| 214 | test_copy6.py | TPostKind::test_unknown_observed_kind_is_not_guessed_and_stops_the_group | PASS | - |  |
-| 215 | test_copy6.py | TRollback::test_list_backups_and_dry_run | PASS | - |  |
-| 216 | test_copy6.py | TRollback::test_rollback_restores_and_snapshots_first | PASS | - |  |
-| 217 | test_copy6.py | TUpdateGate::test_good_release_installs_and_backs_up_the_replaced_file | PASS | - |  |
-| 218 | test_copy6.py | TUpdateGate::test_tampered_release_is_refused_before_any_overwrite | PASS | - |  |
-| 219 | test_copy7.py | TBridgeSpawn::test_bridge_source_has_no_live_flag | PASS | - |  |
-| 220 | test_copy7.py | TBridgeSpawn::test_spawn_never_builds_a_live_command_line | PASS | - |  |
-| 221 | test_copy7.py | TCaptionShape::test_a_list_caption_is_an_error_not_the_first_variant | PASS | - |  |
-| 222 | test_copy7.py | TCaptionShape::test_a_string_caption_is_used | PASS | - |  |
-| 223 | test_copy7.py | TCaptionShape::test_post_kind_comment_no_longer_says_it_never_changes_a_click | PASS | - |  |
-| 224 | test_copy7.py | TDryRunGate::test_every_page_needs_its_own_successful_dry_run | PASS | - |  |
-| 225 | test_copy7.py | TDryRunGate::test_failed_dry_attempt_does_not_open_the_gate | PASS | - |  |
-| 226 | test_copy7.py | TKeyImport::test_json_source_is_imported_without_printing_the_key | PASS | - |  |
-| 227 | test_copy7.py | TKeyImport::test_json_without_a_key_is_refused | PASS | - |  |
-| 228 | test_copy7.py | TKeyImport::test_missing_source_is_refused | PASS | - |  |
-| 229 | test_copy7.py | TKeyImport::test_plain_key_file_is_imported | PASS | - |  |
-| 230 | test_copy7.py | TNoPersonalData::test_no_real_chat_id_in_the_tree | PASS | - |  |
-| 231 | test_copy8.py | TAuditGate::test_a_short_placeholder_id_inside_a_url_is_not_a_hit | PASS | - |  |
-| 232 | test_copy8.py | TAuditGate::test_a_signing_key_is_caught_in_every_form | PASS | - |  |
-| 233 | test_copy8.py | TAuditGate::test_each_rule_name_is_reported | PASS | - |  |
-| 234 | test_copy8.py | TAuditGate::test_every_secret_pattern_is_caught | PASS | - |  |
-| 235 | test_copy8.py | TAuditGate::test_evidence_says_no_push_happens_without_the_audit | PASS | - |  |
-| 236 | test_copy8.py | TAuditGate::test_list_rules_shows_the_exact_patterns | PASS | - |  |
-| 237 | test_copy8.py | TAuditGate::test_paths_that_never_leave_the_laptop_are_refused | PASS | - |  |
-| 238 | test_copy8.py | TAuditGate::test_real_personal_data_is_caught | PASS | - |  |
-| 239 | test_copy8.py | TAuditGate::test_the_shipped_tree_passes_the_gate | PASS | - |  |
-| 240 | test_copy8.py | TAuditGate::test_the_staged_index_is_checked_before_a_push | PASS | - |  |
-| 241 | test_copy8.py | TImportPrivacy::test_the_import_result_holds_no_run_of_key_characters | PASS | - |  |
-| 242 | test_copy8.py | TImportPrivacy::test_the_key_import_doc_names_the_whole_chain | PASS | - |  |
-| 243 | test_copy8.py | TImportPrivacy::test_the_printed_import_line_holds_no_run_of_key_characters | PASS | - |  |
-| 244 | test_copy8.py | TManifestTreeHash::test_one_changed_byte_changes_the_tree_hash | PASS | - |  |
-| 245 | test_copy8.py | TManifestTreeHash::test_the_manifest_states_a_tree_hash_that_recomputes | PASS | - |  |
-| 246 | test_copy9.py | TConvert::test_a_bad_row_is_named_and_kept_out | PASS | - |  |
-| 247 | test_copy9.py | TConvert::test_duplicate_empty_name_and_missing_page_are_each_named | PASS | - |  |
-| 248 | test_copy9.py | TConvert::test_rows_are_grouped_by_page_with_a_url_built_from_the_id | PASS | - |  |
-| 249 | test_copy9.py | TImport342::test_a_group_that_belongs_to_another_page_is_refused | PASS | - |  |
-| 250 | test_copy9.py | TImport342::test_a_second_run_updates_instead_of_duplicating | PASS | - |  |
-| 251 | test_copy9.py | TImport342::test_it_imports_every_page_in_one_run | PASS | - |  |
-| 252 | test_copy9.py | TImport342::test_missing_source_and_empty_file_are_named | PASS | - |  |
-| 253 | test_copy9.py | TImport342::test_one_bad_row_imports_nothing | PASS | - |  |
-| 254 | test_copy9.py | TImport342::test_the_default_source_is_the_3_4_2_program_folder | PASS | 3, 4, 2 |  |
-| 255 | test_copy9.py | TImport342Cli::test_the_command_prints_one_line_per_page_and_a_total | PASS | - |  |
-| 256 | test_copy9.py | TImport342Cli::test_the_command_refuses_a_bad_row_and_imports_nothing | PASS | - |  |
-| 257 | test_copy9.py | TImport342Cli::test_the_missing_source_message_says_where_it_looked | PASS | - |  |
-| 258 | test_guards.py | T::test_autostart_153 | PASS | 153 |  |
-| 259 | test_guards.py | T::test_chip_guard_152 | PASS | 152 |  |
-| 260 | test_guards.py | T::test_conf_gate_151 | PASS | 151 |  |
-| 261 | test_guards.py | T::test_orders_20 | PASS | 20 |  |
-| 262 | test_guards.py | T::test_post_click_151_20 | PASS | 151, 20 |  |
-| 263 | test_guards.py | T::test_scrub_17 | PASS | 17 |  |
-| 264 | test_guards.py | T::test_settings_no_live_flag | PASS | - |  |
-| 265 | test_guards.py | T::test_stability_155_157 | PASS | 155, 157 |  |
-| 266 | test_guards.py | T::test_timeout_154 | PASS | 154 |  |
-| 267 | test_guards_proof.py | TBridgeGuards::test_guard_bridge_at_most_once_across_reboots | PASS | - |  |
-| 268 | test_guards_proof.py | TBridgeGuards::test_guard_bridge_domain_is_fbshare_cmd_v1 | PASS | - |  |
-| 269 | test_guards_proof.py | TBridgeGuards::test_guard_bridge_expiry | PASS | - |  |
-| 270 | test_guards_proof.py | TBridgeGuards::test_guard_command_key_is_not_the_update_key | PASS | - |  |
-| 271 | test_guards_proof.py | TBridgeGuards::test_guard_no_remote_live_start | PASS | - |  |
-| 272 | test_guards_proof.py | TClipboardGuard::test_guard_clipboard_restored_after_arabic_paste | PASS | - |  |
-| 273 | test_guards_proof.py | TConfidenceGuards::test_guard_chip_is_not_the_search_box | PASS | - |  |
-| 274 | test_guards_proof.py | TConfidenceGuards::test_guard_confidence_point_seven | PASS | - |  |
-| 275 | test_guards_proof.py | TConfidenceGuards::test_guard_vision_40s_cap | PASS | - |  |
-| 276 | test_guards_proof.py | TLivePathGuards::test_guard_live_needs_a_dry_run_first | PASS | - |  |
-| 277 | test_guards_proof.py | TLivePathGuards::test_guard_models_check_is_fail_closed | PASS | - |  |
-| 278 | test_guards_proof.py | TLivePathGuards::test_guard_no_other_live_path | PASS | - |  |
-| 279 | test_guards_proof.py | TOrderGuards::test_guard_order_at_most_once_across_reboots | PASS | - |  |
-| 280 | test_guards_proof.py | TOrderGuards::test_guard_order_expiry | PASS | - |  |
-| 281 | test_guards_proof.py | TOrderGuards::test_guard_order_id_must_increase | PASS | - |  |
-| 282 | test_machine_status.py | T::test_abort_alerts_135 | PASS | 135 |  |
-| 283 | test_machine_status.py | T::test_checkpoint_file_atomic | PASS | - |  |
-| 284 | test_machine_status.py | T::test_dry_never_posts_7_20 | PASS | 7, 20 |  |
-| 285 | test_machine_status.py | T::test_failure_resets_streak_102 | PASS | 102 |  |
-| 286 | test_machine_status.py | T::test_live_posts_and_verifies_94 | PASS | 94 |  |
-| 287 | test_machine_status.py | T::test_live_unclear_is_uncertain_96 | PASS | 96 |  |
-| 288 | test_machine_status.py | T::test_low_conf_stops_group_not_post_114 | PASS | 114 |  |
-| 289 | test_machine_status.py | T::test_name_mismatch_stops_93 | PASS | 93 |  |
-| 290 | test_machine_status.py | T::test_network_abort_after_retries_147 | PASS | 147 |  |
-| 291 | test_machine_status.py | T::test_one_attempt_per_group_95 | PASS | 95 |  |
-| 292 | test_machine_status.py | T::test_popup_closed_without_action_100 | PASS | 100 |  |
-| 293 | test_machine_status.py | T::test_post_click_position_enforced | PASS | - |  |
-| 294 | test_machine_status.py | T::test_resume_from_checkpoint_147_148 | PASS | 147, 148 |  |
-| 295 | test_machine_status.py | T::test_retry_max_two_with_growing_gaps_146 | PASS | 146 |  |
-| 296 | test_machine_status.py | T::test_session_three_failures_stop_103_105 | PASS | 103, 105 |  |
-| 297 | test_machine_status.py | T::test_verification_aborts_23_24_143 | PASS | 23, 24, 143 |  |
-| 298 | test_machine_status.py | TS::test_append_only_129 | PASS | 129 |  |
-| 299 | test_machine_status.py | TS::test_backup_12 | PASS | 12 |  |
-| 300 | test_machine_status.py | TS::test_daily_summary_130_131 | PASS | 130, 131 |  |
-| 301 | test_machine_status.py | TS::test_prune_keeps_30_132 | PASS | 30, 132 |  |
-| 302 | test_machine_status.py | TS::test_status_scrubs_9_17 | PASS | 9, 17 |  |
-| 303 | test_machine_status.py | TS::test_weekly_133 | PASS | 133 |  |
-| 304 | test_new_pieces.py | TBrowserAndNext::test_next_clicked_after_chip_when_calibrated | PASS | - |  |
-| 305 | test_new_pieces.py | TBrowserAndNext::test_open_url_refuses_a_group_page_91 | PASS | 91 |  |
-| 306 | test_new_pieces.py | TBrowserAndNext::test_open_url_refuses_non_facebook_and_plain_http | PASS | - |  |
-| 307 | test_new_pieces.py | TBrowserAndNext::test_open_url_uses_the_address_bar_not_clicks | PASS | - |  |
-| 308 | test_new_pieces.py | TCalibrateAndPostKind::test_calibrate_check_mode_reports_anchors | PASS | - |  |
-| 309 | test_new_pieces.py | TCalibrateAndPostKind::test_detect_post_kind_is_logged_not_acted_on | PASS | - |  |
-| 310 | test_new_pieces.py | TClipboard::test_arabic_goes_to_clipboard_29_36 | PASS | 29, 36 |  |
-| 311 | test_new_pieces.py | TConfigMerge::test_captions_and_update_come_from_config_json | PASS | - |  |
-| 312 | test_new_pieces.py | TConfigMerge::test_chrome_profile_dir_may_come_from_config | PASS | - |  |
-| 313 | test_new_pieces.py | TConfigMerge::test_config_json_cannot_loosen_a_guard | PASS | - |  |
-| 314 | test_new_pieces.py | TDryWindows::test_exception_is_recorded_not_raised | PASS | - |  |
-| 315 | test_new_pieces.py | TDryWindows::test_stop_on_session_abort_23_24 | PASS | 23, 24 |  |
-| 316 | test_new_pieces.py | TDryWindows::test_ten_windows_table_124 | PASS | 124 |  |
-| 317 | test_new_pieces.py | TFixes::test_fix1_caption_missing_for_that_page_stops_152x | PASS | - |  |
-| 318 | test_new_pieces.py | TFixes::test_fix1_caption_of_its_own_page_is_typed | PASS | - |  |
-| 319 | test_new_pieces.py | TFixes::test_fix1_group_without_page_refused | PASS | - |  |
-| 320 | test_new_pieces.py | TFixes::test_fix2_model_down_does_not_burn_the_order | PASS | - |  |
-| 321 | test_new_pieces.py | TFixes::test_fix3_resume_skips_steps_already_done | PASS | - |  |
-| 322 | test_new_pieces.py | TFixes::test_fix4_unstable_screen_stops_the_group | PASS | - |  |
-| 323 | test_new_pieces.py | TFixes::test_fix5_url_gate_refuses_lookalikes | PASS | - |  |
-| 324 | test_new_pieces.py | TLogin::test_chip_is_its_own_item | PASS | - |  |
-| 325 | test_new_pieces.py | TLogin::test_login_page_times_out | PASS | - |  |
-| 326 | test_new_pieces.py | TLogin::test_login_waits_for_the_owner_and_checks_page_29_38 | PASS | 29, 38 |  |
-| 327 | test_new_pieces.py | TModels::test_check_models_ok | PASS | - |  |
-| 328 | test_new_pieces.py | TModels::test_check_models_primary_down | PASS | - |  |
-| 329 | test_new_pieces.py | TModels::test_model_ids_are_the_3_4_2_ones | PASS | 3, 4, 2 |  |
-| 330 | test_new_pieces.py | TMonitor::test_daily_cap | PASS | - |  |
-| 331 | test_new_pieces.py | TMonitor::test_inactive_without_chat_28 | PASS | 28 |  |
-| 332 | test_new_pieces.py | TMonitor::test_scrubs_key_17 | PASS | 17 |  |
-| 333 | test_new_pieces.py | TMonitor::test_session_line_130 | PASS | 130 |  |
-| 334 | test_new_pieces.py | TScreens::test_point_outside_box_fails | PASS | - |  |
-| 335 | test_new_pieces.py | TScreens::test_refusal_case_passes_only_when_refused | PASS | - |  |
-| 336 | test_new_pieces.py | TScreens::test_twenty_cases_all_pass_121 | PASS | 121 |  |
-| 337 | test_new_pieces.py | TScreens::test_under_twenty_is_not_all_pass | PASS | - |  |
-| 338 | test_planner_behavior.py | TB::test_click_inside_box | PASS | - |  |
-| 339 | test_planner_behavior.py | TB::test_compare_10_windows_88_89 | PASS | 88, 89 |  |
-| 340 | test_planner_behavior.py | TB::test_disclaimer_90 | PASS | 90 |  |
-| 341 | test_planner_behavior.py | TB::test_gaps_never_repeat_85 | PASS | 85 |  |
-| 342 | test_planner_behavior.py | TB::test_jitter_77 | PASS | 77 |  |
-| 343 | test_planner_behavior.py | TB::test_mouse_curved_82 | PASS | 82 |  |
-| 344 | test_planner_behavior.py | TB::test_pace_79 | PASS | 79 |  |
-| 345 | test_planner_behavior.py | TB::test_profile_clipped_and_distinct_76_78 | PASS | 76, 78 |  |
-| 346 | test_planner_behavior.py | TB::test_seed_unique_87 | PASS | 87 |  |
-| 347 | test_planner_behavior.py | TB::test_step_order_guarded_84 | PASS | 84 |  |
-| 348 | test_planner_behavior.py | TP::test_counter_diff_69_71 | PASS | 69, 71 |  |
-| 349 | test_planner_behavior.py | TP::test_day1_66 | PASS | 66 |  |
-| 350 | test_planner_behavior.py | TP::test_each_group_only_own_page_68 | PASS | 68 |  |
-| 351 | test_planner_behavior.py | TP::test_overcap_detected_70 | PASS | 70 |  |
-| 352 | test_planner_behavior.py | TP::test_plan_rules_57_62_64_68 | PASS | 57, 62, 64, 68 |  |
-| 353 | test_planner_behavior.py | TP::test_plans_differ_65 | PASS | 65 |  |
-| 354 | test_planner_behavior.py | TP::test_ramp_58_61 | PASS | 58, 61 |  |
-| 355 | test_planner_behavior.py | TP::test_sleep_67 | PASS | 67 |  |
-| 356 | test_requests_extra.py | TReq101::test_req101_missing_chrome_window_refuses | PASS | 101 |  |
-| 357 | test_requests_extra.py | TReq106::test_req106_click_lands_inside_the_calibrated_box | PASS | 106 |  |
-| 358 | test_requests_extra.py | TReq107::test_req107_vision_needs_snapshot_anchor_and_target | PASS | 107 |  |
-| 359 | test_requests_extra.py | TReq110::test_req110_switches_to_fallback_after_errors | PASS | 110 |  |
-| 360 | test_requests_extra.py | TReq117::test_req117_match_false_is_a_mismatch | PASS | 117 |  |
-| 361 | test_requests_extra.py | TReq122::test_req122_session_vision_limit_stops | PASS | 122 |  |
-| 362 | test_requests_extra.py | TReq128::test_req128_chat_id_comes_from_settings | PASS | 128 |  |
-| 363 | test_requests_extra.py | TReq137::test_req137_every_result_is_recorded_with_its_mode | PASS | 137 |  |
-| 364 | test_requests_extra.py | TReq139::test_req139_one_week_then_blocked | PASS | 139 |  |
-| 365 | test_requests_extra.py | TReq141::test_req141_rejected_export_lists_the_right_states | PASS | 141 |  |
-| 366 | test_requests_extra.py | TReq144::test_req144_mass_reject_threshold | PASS | 144 |  |
-| 367 | test_requests_extra.py | TReq145::test_req145_corner_stop_and_categories | PASS | 145 |  |
-| 368 | test_requests_extra.py | TReq25::test_req25_local_file_can_only_tighten | PASS | 25 |  |
-| 369 | test_requests_extra.py | TReq32::test_req32_dedicated_profile_and_launch_args | PASS | 32 |  |
-| 370 | test_requests_extra.py | TReq33::test_req33_session_expired_aborts_the_run | PASS | 33 |  |
-| 371 | test_requests_extra.py | TReq39::test_req39_all_or_nothing_and_one_page | PASS | 39 |  |
-| 372 | test_requests_extra.py | TReq47::test_req47_targetable_rules | PASS | 47 |  |
-| 373 | test_requests_extra.py | TReq51::test_req51_duplicate_id_rejected_same_name_kept | PASS | 51 |  |
-| 374 | test_requests_extra.py | TReq56::test_req56_exports_accepted_and_rejected | PASS | 56 |  |
-| 375 | test_requests_extra.py | TReq63::test_req63_break_range_narrows_only | PASS | 63 |  |
-| 376 | test_requests_extra.py | TReq73::test_req73_dry_plan_is_the_same_plan | PASS | 73 |  |
-| 377 | test_requests_extra.py | TReq74::test_req74_numbers_come_from_settings | PASS | 74 |  |
-| 378 | test_requests_extra.py | TReq75::test_req75_profile_inside_safe_ranges | PASS | 75 |  |
-| 379 | test_requests_extra.py | TReq86::test_req86_end_style_varies_and_note_is_honest | PASS | 86 |  |
-| 380 | test_requests_extra.py | TReq91::test_req91_a_page_without_a_post_url_refuses_before_navigating | PASS | 91 |  |
-| 381 | test_requests_extra.py | TReq91::test_req91_open_page_navigates_to_the_post_url | PASS | 91 |  |
-| 382 | test_store.py | T::test_clean_44_and_log | PASS | 44 |  |
-| 383 | test_store.py | T::test_count_mismatch_45 | PASS | 45 |  |
-| 384 | test_store.py | T::test_dry_changes_no_state | PASS | - |  |
-| 385 | test_store.py | T::test_exports_48_49 | PASS | 48, 49 |  |
-| 386 | test_store.py | T::test_import_checks_42 | PASS | 42 |  |
-| 387 | test_store.py | T::test_join_pending_46 | PASS | 46 |  |
-| 388 | test_store.py | T::test_mass_reject_142 | PASS | 142 |  |
-| 389 | test_store.py | T::test_no_mixing_40 | PASS | 40 |  |
-| 390 | test_store.py | T::test_once_per_day_53_and_uncertain_96 | PASS | 53, 96 |  |
-| 391 | test_store.py | T::test_reimport_keeps_history_55 | PASS | 55 |  |
-| 392 | test_store.py | T::test_reject_rules_138_140 | PASS | 138, 140 |  |
-| 393 | test_store.py | T::test_rotation_52 | PASS | 52 |  |
-| 394 | test_store.py | T::test_same_name_separate_43 | PASS | 43 |  |
-| 395 | test_vision_image.py | TI::test_crop_119 | PASS | 119 |  |
-| 396 | test_vision_image.py | TI::test_flow_157 | PASS | 157 |  |
-| 397 | test_vision_image.py | TI::test_monitor_jpeg_124 | PASS | 124 |  |
-| 398 | test_vision_image.py | TI::test_monitor_sampling_and_caps_123_125_126_127 | PASS | 123, 125, 126, 127 |  |
-| 399 | test_vision_image.py | TI::test_real_change_is_unstable | PASS | - |  |
-| 400 | test_vision_image.py | TI::test_video_only_change_is_stable_155_156 | PASS | 155, 156 |  |
-| 401 | test_vision_image.py | TV::test_20_screen_test_121 | PASS | 20, 121 |  |
-| 402 | test_vision_image.py | TV::test_bad_replies_113 | PASS | 113 |  |
-| 403 | test_vision_image.py | TV::test_low_conf_one_retake_then_stop_151 | PASS | 151 |  |
-| 404 | test_vision_image.py | TV::test_low_then_good_ok | PASS | - |  |
-| 405 | test_vision_image.py | TV::test_mismatch_stops_109 | PASS | 109 |  |
-| 406 | test_vision_image.py | TV::test_model_switch_80pct_111 | PASS | 111 |  |
-| 407 | test_vision_image.py | TV::test_no_infinite_retry_120 | PASS | 120 |  |
-| 408 | test_vision_image.py | TV::test_ok_returns_and_logs_118_154 | PASS | 118, 154 |  |
-| 409 | test_vision_image.py | TV::test_repeated_slow_stops_session_154 | PASS | 154 |  |
-| 410 | test_vision_image.py | TV::test_session_limit_120 | PASS | 120 |  |
-| 411 | test_vision_image.py | TV::test_stale_snapshot_115 | PASS | 115 |  |
-| 412 | test_vision_image.py | TV::test_three_inputs_required_112 | PASS | 112 |  |
-| 413 | test_vision_image.py | TV::test_timeout_40_154 | PASS | 40, 154 |  |
+| 209 | test_copy19.py | TAddingOneBox::test_a_box_in_another_column_is_refused | PASS | - |  |
+| 210 | test_copy19.py | TAddingOneBox::test_a_box_on_the_first_row_is_refused | PASS | - |  |
+| 211 | test_copy19.py | TAddingOneBox::test_a_box_too_far_down_is_refused | PASS | - |  |
+| 212 | test_copy19.py | TAddingOneBox::test_a_changed_screen_refuses_before_anything_is_written | PASS | - |  |
+| 213 | test_copy19.py | TAddingOneBox::test_a_refusal_prints_the_reason_and_returns_one | PASS | - |  |
+| 214 | test_copy19.py | TAddingOneBox::test_it_adds_the_one_box_and_leaves_the_other_six_untouched | PASS | - |  |
+| 215 | test_copy19.py | TAddingOneBox::test_only_an_optional_control_can_be_added | PASS | - |  |
+| 216 | test_copy19.py | TAddingOneBox::test_skipping_changes_nothing | PASS | - |  |
+| 217 | test_copy19.py | TAddingOneBox::test_the_command_routes_to_the_top_up | PASS | - |  |
+| 218 | test_copy19.py | TAddingOneBox::test_the_previous_file_is_kept_as_a_backup | PASS | - |  |
+| 219 | test_copy19.py | TEveryVisibleRow::test_a_row_that_is_not_the_plan_costs_one_read | PASS | - |  |
+| 220 | test_copy19.py | TEveryVisibleRow::test_no_visible_row_matching_stops_the_group | PASS | - |  |
+| 221 | test_copy19.py | TEveryVisibleRow::test_target_not_in_list_stops_the_group_at_once | PASS | - |  |
+| 222 | test_copy19.py | TEveryVisibleRow::test_the_clicked_row_is_photographed_and_named_for_the_group | PASS | - |  |
+| 223 | test_copy19.py | TEveryVisibleRow::test_the_derived_rows_use_the_measured_pitch | PASS | - |  |
+| 224 | test_copy19.py | TEveryVisibleRow::test_the_pitch_never_exceeds_three_rows | PASS | - |  |
+| 225 | test_copy19.py | TEveryVisibleRow::test_the_pitch_source_is_logged | PASS | - |  |
+| 226 | test_copy19.py | TEveryVisibleRow::test_the_plan_in_the_second_row_is_clicked | PASS | - |  |
+| 227 | test_copy19.py | TEveryVisibleRow::test_the_plan_in_the_third_row_is_clicked | PASS | - |  |
+| 228 | test_copy19.py | TEveryVisibleRow::test_the_row_that_is_not_the_plan_is_logged_with_its_single_read | PASS | - |  |
+| 229 | test_copy19.py | TEveryVisibleRow::test_the_scan_stops_where_the_list_ends | PASS | - |  |
+| 230 | test_copy19.py | TEveryVisibleRow::test_without_the_optional_box_only_the_first_row_is_read | PASS | - |  |
+| 231 | test_copy19.py | TTheAnchorRetry::test_a_control_that_is_not_calibrated_is_not_retried | PASS | - |  |
+| 232 | test_copy19.py | TTheAnchorRetry::test_a_mismatch_still_stops_the_group_at_once | PASS | - |  |
+| 233 | test_copy19.py | TTheAnchorRetry::test_an_anchor_that_fails_twice_refuses_and_names_the_control | PASS | - |  |
+| 234 | test_copy19.py | TTheAnchorRetry::test_an_anchor_that_matches_on_the_retry_is_clicked | PASS | - |  |
+| 235 | test_copy19.py | TTheAnchorRetry::test_nothing_is_clicked_while_the_anchor_is_uncertain | PASS | - |  |
+| 236 | test_copy19.py | TTheBuildIsReview19::test_a_row_case_in_the_screen_table_reads_through_the_text_transport | PASS | - |  |
+| 237 | test_copy19.py | TTheBuildIsReview19::test_the_marker_is_review_19 | PASS | 19 |  |
+| 238 | test_copy19.py | TTheBuildIsReview19::test_the_optional_row_box_is_offered_and_not_required | PASS | - |  |
+| 239 | test_copy19.py | TTheBuildIsReview19::test_the_two_questions_have_one_definition | PASS | - |  |
+| 240 | test_copy19.py | TTheNameReadIsAQuestion::test_a_real_name_answer_is_accepted_and_clicked | PASS | - |  |
+| 241 | test_copy19.py | TTheNameReadIsAQuestion::test_an_answer_that_contains_the_question_is_refused | PASS | - |  |
+| 242 | test_copy19.py | TTheNameReadIsAQuestion::test_an_answer_that_is_the_question_is_refused_after_one_retake | PASS | - |  |
+| 243 | test_copy19.py | TTheNameReadIsAQuestion::test_an_empty_answer_is_refused_after_one_retake | PASS | - |  |
+| 244 | test_copy19.py | TTheNameReadIsAQuestion::test_the_parrot_is_not_reported_as_another_group | PASS | - |  |
+| 245 | test_copy19.py | TTheNameReadIsAQuestion::test_the_read_is_handed_the_row_and_never_the_screen | PASS | - |  |
+| 246 | test_copy19.py | TTheNameReadIsAQuestion::test_the_row_read_goes_through_the_text_transport_as_a_question | PASS | - |  |
+| 247 | test_copy19.py | TTheShareButtonOverVideo::test_no_other_control_is_hovered | PASS | - |  |
+| 248 | test_copy19.py | TTheShareButtonOverVideo::test_the_hover_moves_and_never_presses | PASS | - |  |
+| 249 | test_copy19.py | TTheShareButtonOverVideo::test_the_retry_moves_the_pointer_to_the_share_button | PASS | - |  |
+| 250 | test_copy19.py | TTheShareButtonOverVideo::test_the_tolerance_itself_is_unchanged | PASS | - |  |
+| 251 | test_copy6.py | TCalibrationReport::test_calibration_kind_is_recorded_for_reel | PASS | - |  |
+| 252 | test_copy6.py | TCalibrationReport::test_calibration_writes_the_report_fields_and_anchor_images | PASS | - |  |
+| 253 | test_copy6.py | TPostKind::test_calibration_of_another_kind_is_refused | PASS | - |  |
+| 254 | test_copy6.py | TPostKind::test_matching_kind_passes | PASS | - |  |
+| 255 | test_copy6.py | TPostKind::test_observed_kind_must_match_the_configured_kind | PASS | - |  |
+| 256 | test_copy6.py | TPostKind::test_unknown_observed_kind_is_not_guessed_and_stops_the_group | PASS | - |  |
+| 257 | test_copy6.py | TRollback::test_list_backups_and_dry_run | PASS | - |  |
+| 258 | test_copy6.py | TRollback::test_rollback_restores_and_snapshots_first | PASS | - |  |
+| 259 | test_copy6.py | TUpdateGate::test_good_release_installs_and_backs_up_the_replaced_file | PASS | - |  |
+| 260 | test_copy6.py | TUpdateGate::test_tampered_release_is_refused_before_any_overwrite | PASS | - |  |
+| 261 | test_copy7.py | TBridgeSpawn::test_bridge_source_has_no_live_flag | PASS | - |  |
+| 262 | test_copy7.py | TBridgeSpawn::test_spawn_never_builds_a_live_command_line | PASS | - |  |
+| 263 | test_copy7.py | TCaptionShape::test_a_list_caption_is_an_error_not_the_first_variant | PASS | - |  |
+| 264 | test_copy7.py | TCaptionShape::test_a_string_caption_is_used | PASS | - |  |
+| 265 | test_copy7.py | TCaptionShape::test_post_kind_comment_no_longer_says_it_never_changes_a_click | PASS | - |  |
+| 266 | test_copy7.py | TDryRunGate::test_every_page_needs_its_own_successful_dry_run | PASS | - |  |
+| 267 | test_copy7.py | TDryRunGate::test_failed_dry_attempt_does_not_open_the_gate | PASS | - |  |
+| 268 | test_copy7.py | TKeyImport::test_json_source_is_imported_without_printing_the_key | PASS | - |  |
+| 269 | test_copy7.py | TKeyImport::test_json_without_a_key_is_refused | PASS | - |  |
+| 270 | test_copy7.py | TKeyImport::test_missing_source_is_refused | PASS | - |  |
+| 271 | test_copy7.py | TKeyImport::test_plain_key_file_is_imported | PASS | - |  |
+| 272 | test_copy7.py | TNoPersonalData::test_no_real_chat_id_in_the_tree | PASS | - |  |
+| 273 | test_copy8.py | TAuditGate::test_a_short_placeholder_id_inside_a_url_is_not_a_hit | PASS | - |  |
+| 274 | test_copy8.py | TAuditGate::test_a_signing_key_is_caught_in_every_form | PASS | - |  |
+| 275 | test_copy8.py | TAuditGate::test_each_rule_name_is_reported | PASS | - |  |
+| 276 | test_copy8.py | TAuditGate::test_every_secret_pattern_is_caught | PASS | - |  |
+| 277 | test_copy8.py | TAuditGate::test_evidence_says_no_push_happens_without_the_audit | PASS | - |  |
+| 278 | test_copy8.py | TAuditGate::test_list_rules_shows_the_exact_patterns | PASS | - |  |
+| 279 | test_copy8.py | TAuditGate::test_paths_that_never_leave_the_laptop_are_refused | PASS | - |  |
+| 280 | test_copy8.py | TAuditGate::test_real_personal_data_is_caught | PASS | - |  |
+| 281 | test_copy8.py | TAuditGate::test_the_shipped_tree_passes_the_gate | PASS | - |  |
+| 282 | test_copy8.py | TAuditGate::test_the_staged_index_is_checked_before_a_push | PASS | - |  |
+| 283 | test_copy8.py | TImportPrivacy::test_the_import_result_holds_no_run_of_key_characters | PASS | - |  |
+| 284 | test_copy8.py | TImportPrivacy::test_the_key_import_doc_names_the_whole_chain | PASS | - |  |
+| 285 | test_copy8.py | TImportPrivacy::test_the_printed_import_line_holds_no_run_of_key_characters | PASS | - |  |
+| 286 | test_copy8.py | TManifestTreeHash::test_one_changed_byte_changes_the_tree_hash | PASS | - |  |
+| 287 | test_copy8.py | TManifestTreeHash::test_the_manifest_states_a_tree_hash_that_recomputes | PASS | - |  |
+| 288 | test_copy9.py | TConvert::test_a_bad_row_is_named_and_kept_out | PASS | - |  |
+| 289 | test_copy9.py | TConvert::test_duplicate_empty_name_and_missing_page_are_each_named | PASS | - |  |
+| 290 | test_copy9.py | TConvert::test_rows_are_grouped_by_page_with_a_url_built_from_the_id | PASS | - |  |
+| 291 | test_copy9.py | TImport342::test_a_group_that_belongs_to_another_page_is_refused | PASS | - |  |
+| 292 | test_copy9.py | TImport342::test_a_second_run_updates_instead_of_duplicating | PASS | - |  |
+| 293 | test_copy9.py | TImport342::test_it_imports_every_page_in_one_run | PASS | - |  |
+| 294 | test_copy9.py | TImport342::test_missing_source_and_empty_file_are_named | PASS | - |  |
+| 295 | test_copy9.py | TImport342::test_one_bad_row_imports_nothing | PASS | - |  |
+| 296 | test_copy9.py | TImport342::test_the_default_source_is_the_3_4_2_program_folder | PASS | 3, 4, 2 |  |
+| 297 | test_copy9.py | TImport342Cli::test_the_command_prints_one_line_per_page_and_a_total | PASS | - |  |
+| 298 | test_copy9.py | TImport342Cli::test_the_command_refuses_a_bad_row_and_imports_nothing | PASS | - |  |
+| 299 | test_copy9.py | TImport342Cli::test_the_missing_source_message_says_where_it_looked | PASS | - |  |
+| 300 | test_guards.py | T::test_autostart_153 | PASS | 153 |  |
+| 301 | test_guards.py | T::test_chip_guard_152 | PASS | 152 |  |
+| 302 | test_guards.py | T::test_conf_gate_151 | PASS | 151 |  |
+| 303 | test_guards.py | T::test_orders_20 | PASS | 20 |  |
+| 304 | test_guards.py | T::test_post_click_151_20 | PASS | 151, 20 |  |
+| 305 | test_guards.py | T::test_scrub_17 | PASS | 17 |  |
+| 306 | test_guards.py | T::test_settings_no_live_flag | PASS | - |  |
+| 307 | test_guards.py | T::test_stability_155_157 | PASS | 155, 157 |  |
+| 308 | test_guards.py | T::test_timeout_154 | PASS | 154 |  |
+| 309 | test_guards_proof.py | TBridgeGuards::test_guard_bridge_at_most_once_across_reboots | PASS | - |  |
+| 310 | test_guards_proof.py | TBridgeGuards::test_guard_bridge_domain_is_fbshare_cmd_v1 | PASS | - |  |
+| 311 | test_guards_proof.py | TBridgeGuards::test_guard_bridge_expiry | PASS | - |  |
+| 312 | test_guards_proof.py | TBridgeGuards::test_guard_command_key_is_not_the_update_key | PASS | - |  |
+| 313 | test_guards_proof.py | TBridgeGuards::test_guard_no_remote_live_start | PASS | - |  |
+| 314 | test_guards_proof.py | TClipboardGuard::test_guard_clipboard_restored_after_arabic_paste | PASS | - |  |
+| 315 | test_guards_proof.py | TConfidenceGuards::test_guard_chip_is_not_the_search_box | PASS | - |  |
+| 316 | test_guards_proof.py | TConfidenceGuards::test_guard_confidence_point_seven | PASS | - |  |
+| 317 | test_guards_proof.py | TConfidenceGuards::test_guard_vision_40s_cap | PASS | - |  |
+| 318 | test_guards_proof.py | TLivePathGuards::test_guard_live_needs_a_dry_run_first | PASS | - |  |
+| 319 | test_guards_proof.py | TLivePathGuards::test_guard_models_check_is_fail_closed | PASS | - |  |
+| 320 | test_guards_proof.py | TLivePathGuards::test_guard_no_other_live_path | PASS | - |  |
+| 321 | test_guards_proof.py | TOrderGuards::test_guard_order_at_most_once_across_reboots | PASS | - |  |
+| 322 | test_guards_proof.py | TOrderGuards::test_guard_order_expiry | PASS | - |  |
+| 323 | test_guards_proof.py | TOrderGuards::test_guard_order_id_must_increase | PASS | - |  |
+| 324 | test_machine_status.py | T::test_abort_alerts_135 | PASS | 135 |  |
+| 325 | test_machine_status.py | T::test_checkpoint_file_atomic | PASS | - |  |
+| 326 | test_machine_status.py | T::test_dry_never_posts_7_20 | PASS | 7, 20 |  |
+| 327 | test_machine_status.py | T::test_failure_resets_streak_102 | PASS | 102 |  |
+| 328 | test_machine_status.py | T::test_live_posts_and_verifies_94 | PASS | 94 |  |
+| 329 | test_machine_status.py | T::test_live_unclear_is_uncertain_96 | PASS | 96 |  |
+| 330 | test_machine_status.py | T::test_low_conf_stops_group_not_post_114 | PASS | 114 |  |
+| 331 | test_machine_status.py | T::test_name_mismatch_stops_93 | PASS | 93 |  |
+| 332 | test_machine_status.py | T::test_network_abort_after_retries_147 | PASS | 147 |  |
+| 333 | test_machine_status.py | T::test_one_attempt_per_group_95 | PASS | 95 |  |
+| 334 | test_machine_status.py | T::test_popup_closed_without_action_100 | PASS | 100 |  |
+| 335 | test_machine_status.py | T::test_post_click_position_enforced | PASS | - |  |
+| 336 | test_machine_status.py | T::test_resume_from_checkpoint_147_148 | PASS | 147, 148 |  |
+| 337 | test_machine_status.py | T::test_retry_max_two_with_growing_gaps_146 | PASS | 146 |  |
+| 338 | test_machine_status.py | T::test_session_three_failures_stop_103_105 | PASS | 103, 105 |  |
+| 339 | test_machine_status.py | T::test_verification_aborts_23_24_143 | PASS | 23, 24, 143 |  |
+| 340 | test_machine_status.py | TS::test_append_only_129 | PASS | 129 |  |
+| 341 | test_machine_status.py | TS::test_backup_12 | PASS | 12 |  |
+| 342 | test_machine_status.py | TS::test_daily_summary_130_131 | PASS | 130, 131 |  |
+| 343 | test_machine_status.py | TS::test_prune_keeps_30_132 | PASS | 30, 132 |  |
+| 344 | test_machine_status.py | TS::test_status_scrubs_9_17 | PASS | 9, 17 |  |
+| 345 | test_machine_status.py | TS::test_weekly_133 | PASS | 133 |  |
+| 346 | test_new_pieces.py | TBrowserAndNext::test_next_clicked_after_chip_when_calibrated | PASS | - |  |
+| 347 | test_new_pieces.py | TBrowserAndNext::test_open_url_refuses_a_group_page_91 | PASS | 91 |  |
+| 348 | test_new_pieces.py | TBrowserAndNext::test_open_url_refuses_non_facebook_and_plain_http | PASS | - |  |
+| 349 | test_new_pieces.py | TBrowserAndNext::test_open_url_uses_the_address_bar_not_clicks | PASS | - |  |
+| 350 | test_new_pieces.py | TCalibrateAndPostKind::test_calibrate_check_mode_reports_anchors | PASS | - |  |
+| 351 | test_new_pieces.py | TCalibrateAndPostKind::test_detect_post_kind_is_logged_not_acted_on | PASS | - |  |
+| 352 | test_new_pieces.py | TClipboard::test_arabic_goes_to_clipboard_29_36 | PASS | 29, 36 |  |
+| 353 | test_new_pieces.py | TConfigMerge::test_captions_and_update_come_from_config_json | PASS | - |  |
+| 354 | test_new_pieces.py | TConfigMerge::test_chrome_profile_dir_may_come_from_config | PASS | - |  |
+| 355 | test_new_pieces.py | TConfigMerge::test_config_json_cannot_loosen_a_guard | PASS | - |  |
+| 356 | test_new_pieces.py | TDryWindows::test_exception_is_recorded_not_raised | PASS | - |  |
+| 357 | test_new_pieces.py | TDryWindows::test_stop_on_session_abort_23_24 | PASS | 23, 24 |  |
+| 358 | test_new_pieces.py | TDryWindows::test_ten_windows_table_124 | PASS | 124 |  |
+| 359 | test_new_pieces.py | TFixes::test_fix1_caption_missing_for_that_page_stops_152x | PASS | - |  |
+| 360 | test_new_pieces.py | TFixes::test_fix1_caption_of_its_own_page_is_typed | PASS | - |  |
+| 361 | test_new_pieces.py | TFixes::test_fix1_group_without_page_refused | PASS | - |  |
+| 362 | test_new_pieces.py | TFixes::test_fix2_model_down_does_not_burn_the_order | PASS | - |  |
+| 363 | test_new_pieces.py | TFixes::test_fix3_resume_skips_steps_already_done | PASS | - |  |
+| 364 | test_new_pieces.py | TFixes::test_fix4_unstable_screen_stops_the_group | PASS | - |  |
+| 365 | test_new_pieces.py | TFixes::test_fix5_url_gate_refuses_lookalikes | PASS | - |  |
+| 366 | test_new_pieces.py | TLogin::test_chip_is_its_own_item | PASS | - |  |
+| 367 | test_new_pieces.py | TLogin::test_login_page_times_out | PASS | - |  |
+| 368 | test_new_pieces.py | TLogin::test_login_waits_for_the_owner_and_checks_page_29_38 | PASS | 29, 38 |  |
+| 369 | test_new_pieces.py | TModels::test_check_models_ok | PASS | - |  |
+| 370 | test_new_pieces.py | TModels::test_check_models_primary_down | PASS | - |  |
+| 371 | test_new_pieces.py | TModels::test_model_ids_are_the_3_4_2_ones | PASS | 3, 4, 2 |  |
+| 372 | test_new_pieces.py | TMonitor::test_daily_cap | PASS | - |  |
+| 373 | test_new_pieces.py | TMonitor::test_inactive_without_chat_28 | PASS | 28 |  |
+| 374 | test_new_pieces.py | TMonitor::test_scrubs_key_17 | PASS | 17 |  |
+| 375 | test_new_pieces.py | TMonitor::test_session_line_130 | PASS | 130 |  |
+| 376 | test_new_pieces.py | TScreens::test_point_outside_box_fails | PASS | - |  |
+| 377 | test_new_pieces.py | TScreens::test_refusal_case_passes_only_when_refused | PASS | - |  |
+| 378 | test_new_pieces.py | TScreens::test_twenty_cases_all_pass_121 | PASS | 121 |  |
+| 379 | test_new_pieces.py | TScreens::test_under_twenty_is_not_all_pass | PASS | - |  |
+| 380 | test_planner_behavior.py | TB::test_click_inside_box | PASS | - |  |
+| 381 | test_planner_behavior.py | TB::test_compare_10_windows_88_89 | PASS | 88, 89 |  |
+| 382 | test_planner_behavior.py | TB::test_disclaimer_90 | PASS | 90 |  |
+| 383 | test_planner_behavior.py | TB::test_gaps_never_repeat_85 | PASS | 85 |  |
+| 384 | test_planner_behavior.py | TB::test_jitter_77 | PASS | 77 |  |
+| 385 | test_planner_behavior.py | TB::test_mouse_curved_82 | PASS | 82 |  |
+| 386 | test_planner_behavior.py | TB::test_pace_79 | PASS | 79 |  |
+| 387 | test_planner_behavior.py | TB::test_profile_clipped_and_distinct_76_78 | PASS | 76, 78 |  |
+| 388 | test_planner_behavior.py | TB::test_seed_unique_87 | PASS | 87 |  |
+| 389 | test_planner_behavior.py | TB::test_step_order_guarded_84 | PASS | 84 |  |
+| 390 | test_planner_behavior.py | TP::test_counter_diff_69_71 | PASS | 69, 71 |  |
+| 391 | test_planner_behavior.py | TP::test_day1_66 | PASS | 66 |  |
+| 392 | test_planner_behavior.py | TP::test_each_group_only_own_page_68 | PASS | 68 |  |
+| 393 | test_planner_behavior.py | TP::test_overcap_detected_70 | PASS | 70 |  |
+| 394 | test_planner_behavior.py | TP::test_plan_rules_57_62_64_68 | PASS | 57, 62, 64, 68 |  |
+| 395 | test_planner_behavior.py | TP::test_plans_differ_65 | PASS | 65 |  |
+| 396 | test_planner_behavior.py | TP::test_ramp_58_61 | PASS | 58, 61 |  |
+| 397 | test_planner_behavior.py | TP::test_sleep_67 | PASS | 67 |  |
+| 398 | test_requests_extra.py | TReq101::test_req101_missing_chrome_window_refuses | PASS | 101 |  |
+| 399 | test_requests_extra.py | TReq106::test_req106_click_lands_inside_the_calibrated_box | PASS | 106 |  |
+| 400 | test_requests_extra.py | TReq107::test_req107_vision_needs_snapshot_anchor_and_target | PASS | 107 |  |
+| 401 | test_requests_extra.py | TReq110::test_req110_switches_to_fallback_after_errors | PASS | 110 |  |
+| 402 | test_requests_extra.py | TReq117::test_req117_match_false_is_a_mismatch | PASS | 117 |  |
+| 403 | test_requests_extra.py | TReq122::test_req122_session_vision_limit_stops | PASS | 122 |  |
+| 404 | test_requests_extra.py | TReq128::test_req128_chat_id_comes_from_settings | PASS | 128 |  |
+| 405 | test_requests_extra.py | TReq137::test_req137_every_result_is_recorded_with_its_mode | PASS | 137 |  |
+| 406 | test_requests_extra.py | TReq139::test_req139_one_week_then_blocked | PASS | 139 |  |
+| 407 | test_requests_extra.py | TReq141::test_req141_rejected_export_lists_the_right_states | PASS | 141 |  |
+| 408 | test_requests_extra.py | TReq144::test_req144_mass_reject_threshold | PASS | 144 |  |
+| 409 | test_requests_extra.py | TReq145::test_req145_corner_stop_and_categories | PASS | 145 |  |
+| 410 | test_requests_extra.py | TReq25::test_req25_local_file_can_only_tighten | PASS | 25 |  |
+| 411 | test_requests_extra.py | TReq32::test_req32_dedicated_profile_and_launch_args | PASS | 32 |  |
+| 412 | test_requests_extra.py | TReq33::test_req33_session_expired_aborts_the_run | PASS | 33 |  |
+| 413 | test_requests_extra.py | TReq39::test_req39_all_or_nothing_and_one_page | PASS | 39 |  |
+| 414 | test_requests_extra.py | TReq47::test_req47_targetable_rules | PASS | 47 |  |
+| 415 | test_requests_extra.py | TReq51::test_req51_duplicate_id_rejected_same_name_kept | PASS | 51 |  |
+| 416 | test_requests_extra.py | TReq56::test_req56_exports_accepted_and_rejected | PASS | 56 |  |
+| 417 | test_requests_extra.py | TReq63::test_req63_break_range_narrows_only | PASS | 63 |  |
+| 418 | test_requests_extra.py | TReq73::test_req73_dry_plan_is_the_same_plan | PASS | 73 |  |
+| 419 | test_requests_extra.py | TReq74::test_req74_numbers_come_from_settings | PASS | 74 |  |
+| 420 | test_requests_extra.py | TReq75::test_req75_profile_inside_safe_ranges | PASS | 75 |  |
+| 421 | test_requests_extra.py | TReq86::test_req86_end_style_varies_and_note_is_honest | PASS | 86 |  |
+| 422 | test_requests_extra.py | TReq91::test_req91_a_page_without_a_post_url_refuses_before_navigating | PASS | 91 |  |
+| 423 | test_requests_extra.py | TReq91::test_req91_open_page_navigates_to_the_post_url | PASS | 91 |  |
+| 424 | test_store.py | T::test_clean_44_and_log | PASS | 44 |  |
+| 425 | test_store.py | T::test_count_mismatch_45 | PASS | 45 |  |
+| 426 | test_store.py | T::test_dry_changes_no_state | PASS | - |  |
+| 427 | test_store.py | T::test_exports_48_49 | PASS | 48, 49 |  |
+| 428 | test_store.py | T::test_import_checks_42 | PASS | 42 |  |
+| 429 | test_store.py | T::test_join_pending_46 | PASS | 46 |  |
+| 430 | test_store.py | T::test_mass_reject_142 | PASS | 142 |  |
+| 431 | test_store.py | T::test_no_mixing_40 | PASS | 40 |  |
+| 432 | test_store.py | T::test_once_per_day_53_and_uncertain_96 | PASS | 53, 96 |  |
+| 433 | test_store.py | T::test_reimport_keeps_history_55 | PASS | 55 |  |
+| 434 | test_store.py | T::test_reject_rules_138_140 | PASS | 138, 140 |  |
+| 435 | test_store.py | T::test_rotation_52 | PASS | 52 |  |
+| 436 | test_store.py | T::test_same_name_separate_43 | PASS | 43 |  |
+| 437 | test_vision_image.py | TI::test_crop_119 | PASS | 119 |  |
+| 438 | test_vision_image.py | TI::test_flow_157 | PASS | 157 |  |
+| 439 | test_vision_image.py | TI::test_monitor_jpeg_124 | PASS | 124 |  |
+| 440 | test_vision_image.py | TI::test_monitor_sampling_and_caps_123_125_126_127 | PASS | 123, 125, 126, 127 |  |
+| 441 | test_vision_image.py | TI::test_real_change_is_unstable | PASS | - |  |
+| 442 | test_vision_image.py | TI::test_video_only_change_is_stable_155_156 | PASS | 155, 156 |  |
+| 443 | test_vision_image.py | TV::test_20_screen_test_121 | PASS | 20, 121 |  |
+| 444 | test_vision_image.py | TV::test_bad_replies_113 | PASS | 113 |  |
+| 445 | test_vision_image.py | TV::test_low_conf_one_retake_then_stop_151 | PASS | 151 |  |
+| 446 | test_vision_image.py | TV::test_low_then_good_ok | PASS | - |  |
+| 447 | test_vision_image.py | TV::test_mismatch_stops_109 | PASS | 109 |  |
+| 448 | test_vision_image.py | TV::test_model_switch_80pct_111 | PASS | 111 |  |
+| 449 | test_vision_image.py | TV::test_no_infinite_retry_120 | PASS | 120 |  |
+| 450 | test_vision_image.py | TV::test_ok_returns_and_logs_118_154 | PASS | 118, 154 |  |
+| 451 | test_vision_image.py | TV::test_repeated_slow_stops_session_154 | PASS | 154 |  |
+| 452 | test_vision_image.py | TV::test_session_limit_120 | PASS | 120 |  |
+| 453 | test_vision_image.py | TV::test_stale_snapshot_115 | PASS | 115 |  |
+| 454 | test_vision_image.py | TV::test_three_inputs_required_112 | PASS | 112 |  |
+| 455 | test_vision_image.py | TV::test_timeout_40_154 | PASS | 40, 154 |  |

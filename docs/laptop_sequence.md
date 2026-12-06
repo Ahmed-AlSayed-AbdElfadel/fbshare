@@ -39,9 +39,18 @@ Three things must be true before step 10, because the calibration is drawn on on
     The kind is chosen per post, before you calibrate, and it has to match `post_kind` in step 13. This run shares a
     reel, so the line is `py -m fbshare.main calibrate --kind reel`.
     Every control prints one Arabic line saying what to point at, then asks for the top-left corner and then the
-    bottom-right corner of that control. Two controls may not exist on this UI: `chip` and `next_button`. For those,
-    press `s` to skip. Expect `not calibrated, the run does not use them: chip, next_button`, then
-    `wrote ...\calibration.json (6 controls, Chrome ..., screen WxH, post kind reel)`.
+    bottom-right corner of that control. Three controls are optional. `chip` and `next_button` may not exist on this
+    UI; for those, press `s`. `second_result` is the SECOND group row in the search list: draw a box on it, and the
+    run can then read rows 1 to 3 and click whichever row is the planned group, which a long Arabic name needs. Skip
+    it with `s` and only the first row is read, as before. Expect
+    `not calibrated, the run does not use them: chip, next_button`, then
+    `wrote ...\calibration.json (7 controls, Chrome ..., screen WxH, post kind reel)`.
+    If you already have a calibration and only want to add the row pitch box, do not redraw the other six:
+    `py -m fbshare.main calibrate --add second_result`. It loads the file you have, checks the screen and Chrome window
+    are still the ones it was made on, asks for that one box, and prints
+    `second_result box saved, the other 6 controls are untouched` plus `previous file kept as ...calibration.json.bak`.
+    It refuses with `REFUSED: screen_size_changed` or `chrome_window_moved` if the window moved, and with
+    `REFUSED: second_result_not_below_first_result` if the box was drawn on the first row. A refusal changes nothing.
 11. `py -m fbshare.main calibrate --check`
     Geometry first: `geometry: ok (WxH)`, or it stops with `geometry: screen_size_changed` / `chrome_window_moved` and
     does not check the controls at all. Then one control at a time: it prints `check: <control>` with an Arabic line
@@ -83,6 +92,10 @@ Three things must be true before step 10, because the calibration is drawn on on
 16. `py -m fbshare.main run`
     Expect `DRY RUN: every step is done except Post. Nothing is published.`, then `N groups this session`, then
     `summary: {...}`, then `dry run only: nothing was posted.`
+    In `logs\run-<timestamp>.jsonl`, each group now shows `row_pitch` (the row pitch and where it came from),
+    `rows` (how many rows were read), one `row_check` per row read twice, and `row_click` for the row that was
+    clicked. A row read that came back as the question itself shows as `read_unusable`, and a group whose list holds
+    none of the planned name stops as `target_not_in_list` with nothing clicked.
 17. Open `dryrun_shots\<today>\` and look at the screenshots: every click must have landed on the right control.
 18. `py -m fbshare.main dry-windows --count 10 --groups 3`
     Expect a JSON line starting `{"count": 10, "planned": 10, "stopped_early": null, ...}` and a table at
@@ -98,6 +111,7 @@ Three things must be true before step 10, because the calibration is drawn on on
 | `geometry: screen_size_changed` or `chrome_window_moved` | the window moved since calibration | maximize Chrome, do not move it, repeat step 11 |
 | `FAIL ...` in `audit` | a startup entry, a flag, or a missing calibration | send Main the FAIL line |
 | `no groups to work on` | groups not imported | run step 14 |
+| `REFUSED: second_result_not_below_first_result` / `..._pitch_out_of_range` / `..._not_aligned_with_first_result` | the added box is not the row under the first row | draw a box on the SECOND group row in the list, in the same column as the first |
 | `caption_missing:<page>` | that page has no caption in config.json | add one string for that page, repeat step 13 |
 | `post_kind_mismatch` | the post on screen is not the configured kind | fix `post_kind`, or recalibrate with the right `--kind` |
 | `three_failures`, `verification_or_restriction`, `session_expired` | the session stopped itself | stop, send Main the summary line |

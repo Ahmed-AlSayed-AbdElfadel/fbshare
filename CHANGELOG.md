@@ -1,3 +1,35 @@
+# 4.0.0 (review copy 19)
+- A group name is read as a question, not as a control. `_read_text` passed the question to `Vision.ask` as the
+  control's TARGET, and the row read answered with the question text itself, twice, with `match: true`; `row_guard`
+  then refused correctly, so the group stopped as if the row showed another group. Name reads now go through
+  `Vision.classify` (the text transport): a crop and a question in, a name out, no coordinates and no match flag. An
+  answer that is empty, longer than 120 characters, equal to the question or inside it is not a read: one retake on a
+  fresh grab, then `target_unreadable`. The crop is still the only image sent, so the search field stays out of view.
+- Every visible row is read, not only the first. Facebook ranks other groups first for a long Arabic name, so a
+  first-row-only rule could never match one. Row 1 is the calibrated `first_result`; rows 2 and 3 come from the
+  calibrated pitch of the new OPTIONAL `second_result` box (the second visible row, never clicked). Row 1 is read
+  twice as before, a later row costs one read and gets its second only when the first equals the plan, and the click
+  still needs two reads that both equal the planned name. No visible row matching stops the group as
+  `target_not_in_list`. A calibration without `second_result` reads exactly one row and keeps `target_mismatch`, so
+  nothing moved for an existing calibration; that box is the one new thing Ahmed has to draw to get the wider scan.
+- The anchor check gets one more look before it refuses, and the refusal names the control. Copy 18's log had the same
+  `share_button` box pass on one group and refuse on the next two, with the control name stripped from the reason.
+  `_anchor_retry` pauses, grabs again and runs the same `anchors.verify`; a second mismatch logs `anchor_refused` with
+  the control's name in the note and in the reason. The reason the machine reads is still exactly `anchor_mismatch`,
+  so a mismatch still stops its group at once.
+- The Share button lives over playing video, whose control rail hides itself and wakes on pointer movement. On the
+  retry, and only for `share_button`, the pointer is moved onto the calibrated box and 4 px off it, with no press and
+  no click; the click that follows still needs a full signature match. The tolerance is unchanged: `sig_close` still
+  accepts at most 6 of 256 cells differing by more than 1, and a test pins that.
+- `calibrate --add <control>` adds one optional box to the calibration the run already uses, so measuring the row
+  pitch does not cost six redrawn boxes. It refuses a control that is not optional, an incomplete or old file, and a
+  moved screen or Chrome window; it validates the new box before writing (below `first_result`, same column, plausible
+  pitch and height); it keeps the previous file as `calibration.json.bak`; and it never touches the other boxes.
+- The row and chip questions have one definition, in `fbshare/screens.py`, shared by the driver and the 20-screen
+  table, so a question cannot say "the FIRST row" while the driver reads the third. The build marker is `review-19`;
+  the copy 18 marker test now pins the property (a marker exists and `version` prints it) and the exact string is
+  pinned here.
+
 # 4.0.0 (review copy 18)
 - The vision call names a model the API accepts. `Vision._model()` handed out the configured NAME ("flash",
   "flash-lite") and `gemini.HttpVision` put that name straight into the request URL, so every call asked Gemini for

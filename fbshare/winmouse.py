@@ -79,6 +79,23 @@ def scroll(times=1, rng=None, sleep=time.sleep):
         sleep(rng.uniform(0.4, 1.2))
 
 
+def hover_box(box, rng=None, sleep=time.sleep):
+    """Copy 19: a pointer move with NO click. A reel's control rail hides itself over the playing video and wakes on
+    pointer movement, so the anchor check can look twice at the same control. Nothing is pressed and nothing is
+    clicked here; a control still has to match its calibration exactly before any click happens."""
+    try:
+        import pyautogui
+    except ImportError:
+        raise EnvError("pyautogui_missing")
+    rng = rng or random.Random()
+    x1, y1, x2, y2 = [int(v) for v in box]
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    pyautogui.moveTo(cx, cy, duration=rng.uniform(0.1, 0.2))
+    sleep(0.15)
+    pyautogui.moveTo(cx + rng.choice((-4, 4)), cy + rng.choice((-4, 4)), duration=rng.uniform(0.05, 0.12))
+    return (cx, cy)
+
+
 def in_corner(margin=3, size=None):
     """Req 145: a fast move to a corner of the MAIN screen is the emergency stop."""
     x, y = pos()

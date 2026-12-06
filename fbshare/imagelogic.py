@@ -28,6 +28,13 @@ def sig_close(a, b, max_cells=6):
 ROW_INK_MIN, ROW_INK_MAX = 0.005, 0.98
 
 
+def row_ok(img, box):
+    """The req 148 blank detector of `anchors.verify_shape`, applied to ANY box (copy 19: a row derived from the
+    calibrated pitch). Returns (ok, ink, span, levels) so the caller can log the same numbers."""
+    ink, span, levels = row_shape(img.crop(tuple(box)))
+    return (ROW_INK_MIN <= ink <= ROW_INK_MAX), ink, span, levels
+
+
 def row_shape(img, dark=200):
     """Req 152 (copy 13, narrowed in copy 14): how much ink a region holds, without reading it. Returns (ink, span, levels).
 

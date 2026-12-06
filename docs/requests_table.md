@@ -1,9 +1,9 @@
 # Requests table (157) - fbshare 4.0.0
 
-Copy: review copy 18. Commit: (filled by whoever pushes this copy)
+Copy: review copy 19. Commit: (filled by whoever pushes this copy)
 
 Logic Done = a simulator test in this tree proves the logic. Laptop Done = a real dry window on the laptop proved it.
-Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about the real screen.
+Logic Done: 119 of 157. Laptop Done: 0 of 157. Neither number is a claim about the real screen.
 
 | # | Logic Done (simulator) | Laptop Done (real UI) | Code that mentions it |
 |---|---|---|---|
@@ -25,7 +25,7 @@ Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about t
 | 16 | no simulator test | no | - |
 | 17 | test_adapters.py::test_key_not_in_error_17, test_guards.py::test_scrub_17, test_machine_status.py::test_status_scrubs_9_17, test_new_pieces.py::test_scrubs_key_17 | no | monitor.py |
 | 18 | no simulator test | no | - |
-| 19 | no simulator test | no | - |
+| 19 | test_copy19.py::test_the_marker_is_review_19 | no | - |
 | 20 | test_adapters.py::test_dry_full_run_no_post_7_20, test_adapters.py::test_live_without_order_refused_20, test_adapters.py::test_remote_live_start_refused_20, test_adapters.py::test_tampered_refused_20, test_adapters.py::test_valid_order_20_153, test_guards.py::test_orders_20, test_guards.py::test_post_click_151_20, test_machine_status.py::test_dry_never_posts_7_20, test_vision_image.py::test_20_screen_test_121 | no | __init__.py, guards.py, machine.py, main.py, orderfile.py |
 | 21 | test_adapters.py::test_no_setting_enables_live_21 | no | __init__.py, machine.py, main.py, orderfile.py |
 | 22 | no simulator test | no | - |
@@ -154,7 +154,7 @@ Logic Done: 118 of 157. Laptop Done: 0 of 157. Neither number is a claim about t
 | 145 | test_requests_extra.py::test_req145_corner_stop_and_categories | no | machine.py, store.py, winmouse.py |
 | 146 | test_machine_status.py::test_retry_max_two_with_growing_gaps_146 | no | appsettings.py, machine.py |
 | 147 | test_machine_status.py::test_network_abort_after_retries_147, test_machine_status.py::test_resume_from_checkpoint_147_148 | no | driver.py, machine.py |
-| 148 | test_adapters.py::test_changed_screen_no_click_148, test_adapters.py::test_record_verify_and_mismatch_148, test_machine_status.py::test_resume_from_checkpoint_147_148 | no | anchors.py, calibrate.py, capture.py, driver.py, machine.py |
+| 148 | test_adapters.py::test_changed_screen_no_click_148, test_adapters.py::test_record_verify_and_mismatch_148, test_machine_status.py::test_resume_from_checkpoint_147_148 | no | anchors.py, calibrate.py, capture.py, driver.py, imagelogic.py, machine.py |
 | 149 | no simulator test | no | - |
 | 150 | no simulator test | no | - |
 | 151 | test_adapters.py::test_live_low_conf_no_click_151, test_guards.py::test_conf_gate_151, test_guards.py::test_post_click_151_20, test_vision_image.py::test_low_conf_one_retake_then_stop_151 | no | appsettings.py, vision.py |

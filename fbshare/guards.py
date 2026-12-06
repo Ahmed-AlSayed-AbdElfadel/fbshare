@@ -48,6 +48,22 @@ def row_guard(row_text, row_text_again, target_name):
     chip_guard. This is what stops a wrong target on a UI that has no chip at all."""
     return _two_reads(row_text, row_text_again, target_name, "target_unreadable", "target_mismatch", "target_mismatch")
 
+def row_matches(row_text, row_text_again, target_name):
+    """Copy 19: the same comparison as `row_guard`, asked instead of raised, so a scan of several rows can move on to
+    the next row without turning a different row into a failure. One normalization for both, so they cannot drift."""
+    t = norm(target_name)
+    a, b = norm(row_text), norm(row_text_again)
+    return bool(a) and bool(b) and a == t and b == t
+
+
+def shares_something(text, target_name):
+    """Copy 19: does a read have any character in common with the planned name? Two reads that disagree with each
+    other AND share nothing with the plan are two failed reads, not a row showing another group."""
+    t = {c for c in norm(target_name) if not c.isspace()}
+    s = {c for c in norm(text or "") if not c.isspace()}
+    return bool(t & s)
+
+
 def stable(region_a, region_b):
     """Req 155/156: compare ONLY the work-area signature (share dialog + target); video areas are excluded by the caller.
     Inputs are hashes (or any equal-comparable signature) of the work-area crop in two shots 1-2 s apart."""

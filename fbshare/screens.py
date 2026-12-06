@@ -4,7 +4,7 @@
   cases/<id>/anchor.jpg      the reference picture of the control
   cases/<id>/case.json       {"target": "Share button", "expect_match": true, "expect_box": [x1,y1,x2,y2]}
 
-`kind: "row"` cases are the req 152 row check: two reads of the first group row, then the same `guards.row_guard`
+`kind: "row"` cases are the req 152 row check: two reads of one group row, then the same `guards.row_guard`
 the driver runs before it clicks. They carry `row_box`, `planned_name` and `expect` ("pass", "target_mismatch" or
 "target_unreadable"); the second read comes from screen2.jpg when it exists, otherwise from the same screenshot.
 `expect_match: false` cases are the ones that must be refused: a login page, a checkpoint, a video-only screen.
@@ -16,8 +16,12 @@ import os
 from . import guards
 from .vision import VisionStop, run_screen_test
 
-ROW_QUESTION = ("Read the group name in the FIRST row of the group list, the row this program is about to click. "
-                "Put only that name, exactly as written. Do not read the search field.")
+# Copy 19: one definition, used by the driver and by this table, so a question cannot say "the FIRST row" while the
+# driver is reading the third one. A question, not a target: the answer is a name, never a box and never a match flag.
+ROW_QUESTION = ("Read the group name in this row of the group list. Answer with that name only, exactly as written, "
+                "and nothing else. Do not read the search field.")
+CHIP_QUESTION = ("Read the group name on the selected chip above the search field. Answer with that name only, "
+                 "exactly as written, and nothing else.")
 
 
 def load_cases(folder):
@@ -44,13 +48,15 @@ def load_cases(folder):
     return cases
 
 
-def run(folder, ask, min_cases=20):
-    """ask(snapshot, anchor, target) -> dict from vision.Vision.ask. Returns the table record."""
+def run(folder, ask, min_cases=20, ask_text=None):
+    """ask(snapshot, anchor, target) -> dict from vision.Vision.ask. `ask_text(snapshot, question) -> str` is the text
+    transport (`vision.Vision.classify`); copy 19: a row case is a name read, so it goes through the same question the
+    driver asks, on the same transport, instead of the control protocol with the question as the target."""
     cases = load_cases(folder)
     out = []
     for c in cases:
         if c.get("kind") == "row":
-            out.append(_row_case(c, ask))
+            out.append(_row_case(c, ask, ask_text))
             continue
         from PIL import Image
         snap, anc = Image.open(c["screen_path"]), Image.open(c["anchor_path"])
@@ -83,7 +89,7 @@ def run(folder, ask, min_cases=20):
     return rec
 
 
-def _row_case(c, ask):
+def _row_case(c, ask, ask_text=None):
     """Req 152 row case: read the first row twice, then run the guard the driver runs. Passes only when the guard's
     outcome is the expected one. An unfilled row_box is a fail, never a silent pass."""
     from PIL import Image
@@ -96,8 +102,12 @@ def _row_case(c, ask):
     try:
         first = Image.open(c["screen_path"]).crop(tuple(box))
         second = Image.open(c["screen2_path"]).crop(tuple(box)) if c.get("screen2_path") else first
-        a = (ask(first, first, ROW_QUESTION) or {}).get("element") or ""
-        b = (ask(second, second, ROW_QUESTION) or {}).get("element") or ""
+        if ask_text is not None:
+            a = ask_text(first, ROW_QUESTION) or ""
+            b = ask_text(second, ROW_QUESTION) or ""
+        else:
+            a = (ask(first, first, ROW_QUESTION) or {}).get("element") or ""
+            b = (ask(second, second, ROW_QUESTION) or {}).get("element") or ""
     except VisionStop as e:
         rec.update(actual="vision_refused", why=getattr(e, "why", ""))
         return rec

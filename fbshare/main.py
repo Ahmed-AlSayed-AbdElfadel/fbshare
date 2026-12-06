@@ -455,7 +455,8 @@ def cmd_screen_test(args):
     from . import gemini, screens
     from .vision import Vision
     v = Vision(gemini.HttpVision(), cfg)
-    rec = screens.run(args.dir, lambda snap, anc, target: v.ask(snap, anc, target), min_cases=args.min)
+    rec = screens.run(args.dir, lambda snap, anc, target: v.ask(snap, anc, target), min_cases=args.min,
+                      ask_text=v.classify)      # copy 19: a row case is a name read, on the run's own transport
     where = screens.write(rec, os.path.join(root, "logs", "screens"))
     say("%d/%d cases passed (all pass: %s)" % (rec["passed"], rec["n"], rec["all_pass"]))
     say("table: " + where["md"])
@@ -514,10 +515,16 @@ def cmd_remove_startup(args):
 
 def cmd_calibrate(args):
     root = root_dir()
-    from . import capture, calibrate
+    from . import anchors, capture, calibrate
     capture.dpi_aware()
     if args.check:
         return calibrate.verify(root, say, ask=input)
+    if args.add:
+        try:
+            return calibrate.add_control(root, args.add, say=say, ask=input)
+        except anchors.AnchorError as e:
+            say("REFUSED: " + e.why)
+            return 1
     return calibrate.run(root, say, kind=args.kind)
 
 
@@ -534,6 +541,8 @@ def build_parser():
     sub.add_parser("update")
     sub.add_parser("bridge")
     c = sub.add_parser("calibrate"); c.add_argument("--check", action="store_true"); c.add_argument("--kind", default="normal", choices=("normal", "reel"))
+    c.add_argument("--add", default=None, metavar="CONTROL",
+                   help="add one optional box to the existing calibration and leave the rest untouched (copy 19)")
     sub.add_parser("remove-startup")
     rb = sub.add_parser("rollback"); rb.add_argument("--list", action="store_true")
     rb.add_argument("--restore"); rb.add_argument("--dry-run", action="store_true")

@@ -8,10 +8,22 @@ opened by pasting its link, so the page renders the same way at calibration and 
 
 Controls (each gets a box and an anchor signature): share_button, share_dialog, search_field, first_result,
 caption_box, post_button. Each one prints a short Arabic line saying what to point at, with the English control name on
-the same line. Two more are optional and only make sense on a UI that has them: `chip` (a selected-group
-pill inside the share dialog) and `next_button` (a Next step before the composer). Skip either with `s`; the run then
+the same line. Three more are optional. `chip` (a selected-group
+pill inside the share dialog) and `next_button` (a Next step before the composer) only make sense on a UI that has
+them. `second_result` is the SECOND visible group row under the search field: it is not clicked and it is not a
+guard, it measures the row pitch. With it the run reads rows 1 to 3 and clicks whichever row is the planned group,
+which is what a long Arabic name needs, because Facebook ranks other groups first. Without it the run reads row 1
+only, exactly as in copy 18. Skip any of them with `s`; the run then
 logs `chip not_calibrated` / `next_button not_calibrated` once and works from the group row, which is read twice
-before it is clicked. A calibrated chip is an extra guard, never the only one.
+before it is clicked. A skipped `second_result` logs `row_pitch not calibrated, one row is read` for each group. A calibrated chip is an extra guard, never the only one.
+
+To add that one box to a calibration you already made, without redrawing the other six:
+`py -m fbshare.main calibrate --add second_result`. It loads the existing `calibration.json`, refuses unless the
+screen and the Chrome window are still the ones the file was made on, asks for that one box, checks it is really the
+row under `first_result` (same column, a plausible gap and height), keeps the previous file as
+`calibration.json.bak`, and prints `second_result box saved, the other 6 controls are untouched`. A refusal prints
+`REFUSED: <why>`, changes nothing and exits 1. Only an optional control can be added this way; a required one is a
+full calibration.
 
 `calibration.json` carries, besides the boxes:
 - `profile` - the dedicated Chrome profile folder used
