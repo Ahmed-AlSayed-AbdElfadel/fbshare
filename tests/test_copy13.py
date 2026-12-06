@@ -116,7 +116,7 @@ def build(rows=None, display="", reads=None):
     root = tempfile.mkdtemp()
     calibration(root)
     state = {"typed": "", "display": display, "static": "cal", "rows": dict(rows or {}), "reads": dict(reads or {})}
-    clicks, asks, sleeps, crops = [], [], [], []
+    clicks, asks, sleeps, crops, snaps, all_snaps = [], [], [], [], [], []
 
     class M:
         def click_box(self, box, rng, sleep):
@@ -136,8 +136,10 @@ def build(rows=None, display="", reads=None):
 
     def fake(model, snap, anchor, target, timeout):
         asks.append(target)
+        all_snaps.append((target, snap.size))
         if "FIRST row" in target or "chip" in target:
             crops.append(anchor.size)
+            snaps.append(snap.size)
             read = state["reads"].get(state["display"], state["display"])
             return json.dumps({"element": read, "x": 60, "y": 70, "confidence": 0.9, "match": True})
         return json.dumps({"element": "reel", "x": 250, "y": 75, "confidence": 0.9, "match": True})
@@ -146,6 +148,7 @@ def build(rows=None, display="", reads=None):
     cfg = build_cfg()
     dr = D.Driver(root, cfg, "dry", vision=Vision(fake, cfg), screen=screen, mouse=M(), browser=B(),
                   run_id="t", sleep=lambda s: sleeps.append(s))
+    dr.snaps, dr.crops, dr.all_snaps = snaps, crops, all_snaps   # what each read handed to the model (copy 15)
     return dr, state, screen, clicks, asks, root
 
 

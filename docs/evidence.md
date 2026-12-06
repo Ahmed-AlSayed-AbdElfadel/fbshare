@@ -18,11 +18,25 @@ chip is a second check on top of the row and never the only one, three failures 
 restriction aborts, the order id cannot be replayed, the audit fails on a flag or a tampered file.
 They do not prove any real screen, mouse, Chrome or Gemini behaviour.
 
-## A dry window (`logs/drywindows/wNN/`)
-- `run.jsonl`: one line per step with wall time, step, note, and x/y for every click.
-- `gemini_chat.jsonl`: every vision call with model, elapsed seconds, confidence, match and decision.
-- shots: `dryrun_shots/<date>/` holds a screenshot after each step.
-- `logs/drywindows/summary.md` and `.json`: the table of all windows.
+## A dry window
+A plain `py -m fbshare.main run` writes, under `logs/`:
+- `run-<timestamp>.jsonl`: one line per step with wall time, run id, step, note, the group id, and x/y for every click.
+  The row check line carries `want` (the planned group name) next to `read_a` and `read_b`, the two vision reads.
+- `gemini_chat-<timestamp>.jsonl`: every vision call with model, elapsed seconds, target, confidence and decision.
+
+The `dry-windows` harness writes the same lines into `logs/drywindows/wNN/run.jsonl` and `gemini_chat.jsonl`, plus
+`logs/drywindows/summary.md` and `.json`, the table of all windows.
+
+Shots go to `dryrun_shots/<YYYY-MM-DD>/<HHMMSS>-<nn>-<group_id>-<tag>.jpg`, one file per shot, the group id in the
+name, so every picture is attributable without the log. Three tags exist:
+- `row_click`: the first group row, taken just before that row is clicked. This is the picture to compare with the
+  planned name; it shows the search field and the row that was actually there.
+- `composer`: the composer with the caption in it, taken at the end of the preview step.
+- `shot`: the end-of-group screen, taken when the group's result is recorded. Its path is also stored in the
+  `attempts.shot` column of `fbshare.sqlite` next to the group id, result, run id and mode.
+
+A shot is evidence of a screen, never of a decision: a `dry_ok` is proven by its log lines plus the `row_click` and
+`composer` pictures for that group id.
 
 ## Screen table (`logs/screens/screen_table.md`)
 23 cases: 11 normal, 4 row cases (req 152: a matching row, two different rows, one unreadable row), 4 refusals

@@ -1,3 +1,14 @@
+# 4.0.0 (review copy 15)
+- Evidence per group, so a reviewer can check a `dry_ok` against the picture instead of joining files later: the first
+  group row is photographed just before it is clicked (`row_click`), the composer is photographed with the caption in
+  it (`composer`), and both files carry the group id in their names and their paths in the log line.
+- The `row_check` line now carries `want` (the planned group name) next to the two reads.
+- A read that decides a NAME no longer sees the whole screen: the row read and the chip read hand the model the crop
+  only, and a retake re-crops, so a retry cannot widen the view. The search field holds the very name being read, so
+  the prompt line is now the second line of defence rather than the only one. The post-kind read keeps the whole
+  screen, because it decides a kind, not a name.
+- docs/evidence.md now describes the files the code actually writes.
+
 # 4.0.0 (review copy 14)
 - The shape gate is a blank detector and nothing else. Ahmed's laptop measured a valid row at ink 0.037 and span 0.23
   (a short group name in a wide row) and the copy 13 gate refused it on a 0.35 span floor, so the gate was

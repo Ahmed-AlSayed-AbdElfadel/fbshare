@@ -229,7 +229,8 @@ class Driver:
         try:
             img = self.screen.grab()
             kind = self._read_text(img, (0, 0, max(8, img.size[0] // 3), max(8, img.size[1] // 3)),
-                                   "Is this a reel/video post or a normal photo post? Answer: reel, video or normal.")
+                                   "Is this a reel/video post or a normal photo post? Answer: reel, video or normal.",
+                                   full_screen=True)      # reads a kind, not a name: it keeps the whole screen
             self.log("post_kind", kind[:40], group=gid_of(group))
             seen, want = self.normalize_kind(kind), self.expected_post_kind(group)
             if want and seen and seen != want:
@@ -279,8 +280,10 @@ class Driver:
         a = self._read_text(img, box, self.ROW_QUESTION, reason="row_region_unknown")
         self.sleep_between(0.4, 1.0)
         b = self._read_text(self.screen.grab(), box, self.ROW_QUESTION, reason="row_region_unknown")
-        self.log("row_check", "two reads of the first row", group=gid_of(group), read_a=a[:60], read_b=b[:60])
+        self.log("row_check", "two reads of the first row", group=gid_of(group), want=name, read_a=a[:60], read_b=b[:60])
         guards.row_guard(a, b, name)
+        shot = self.shot(group, "row_click")          # the row that is about to be clicked, before the click
+        self.log("row_click", "the row that is about to be clicked", group=gid_of(group), want=name, shot=shot)
         self._click_item("first_result", group, "select_group")
         return {}
 
@@ -332,7 +335,8 @@ class Driver:
         self._click_item("caption_box", group, "preview")
         if text and hasattr(self.mouse, "type_text"):
             self.mouse.type_text(text)
-        self.log("preview", "caption_typed", group=gid_of(group), page=group.get("page"), chars=len(text))
+        shot = self.shot(group, "composer")           # the composer with the caption in it, per group
+        self.log("preview", "caption_typed", group=gid_of(group), page=group.get("page"), chars=len(text), shot=shot)
         return {}
 
     def _step_post_click(self, group):
@@ -387,13 +391,19 @@ class Driver:
             raise _refuse_from_anchor(e)
         return d
 
-    def _read_text(self, img, box, what, reason="chip_region_unknown"):
+    def _read_text(self, img, box, what, reason="chip_region_unknown", full_screen=False):
         """A text read of one region. Uses vision with a text target; a low confidence stops the group (req 152).
-        `reason` names the region that was missing: a row read never reports itself as a chip read."""
+        `reason` names the region that was missing: a row read never reports itself as a chip read.
+
+        Copy 15: `img` is the whole screen, but the model gets the CROP only unless `full_screen` is asked for. The row
+        and the chip decide a group name, and the search field on the same screen holds that name, so a read that can
+        see the field can answer with the query instead of the row. The prompt instruction stays as the second line of
+        defence, not the only one. A retake re-crops, so a retry cannot widen the view."""
         if not box or box[2] - box[0] < 8:
             raise guards.Refuse(reason)
         crop = img.crop(box)
-        d = self.vision.ask(img, crop, what, take_snapshot=self.screen.grab)
+        take = self.screen.grab if full_screen else (lambda: self.screen.grab().crop(box))
+        d = self.vision.ask(img if full_screen else crop, crop, what, take_snapshot=take)
         self.vision_calls += 1
         return d.get("element") or ""
 

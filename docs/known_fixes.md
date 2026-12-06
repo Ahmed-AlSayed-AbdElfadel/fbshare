@@ -103,3 +103,13 @@ Additive only: a new module `fbshare/import342.py` and a new CLI command. Nothin
 | 2 | Everything that decides identity stays as it was: the two reads with exact equality after casefold and whitespace collapse, `blank_region` before the click, `target_mismatch` / `target_unreadable`, `row_not_rendered` for a truly blank region, the chip guard, and every other control's signature check. | test_copy13.py::TWhatTheShapeGateCannotSee (3), TRowRefusals (4), TTwoGroupNamesInOneSession (4) |
 | why | The laptop's own check: `row_not_rendered:first_result (ink 0.037, span 0.23, levels 17)` on a valid row. The gate had started to decide richness, which made it depend on the group name again, the property copy 13 set out to remove. | - |
 
+## Copy 15 (attributable evidence, and a name read that cannot see the query)
+
+| item | change | test |
+|---|---|---|
+| 1 | `shot(group, "row_click")` in `_step_select_group`, after `row_guard` passes and before the click: the row that is about to be clicked, named `<HHMMSS>-<nn>-<group_id>-row_click.jpg`, its path in a `row_click` log line. | test_copy15.py::TTheRowClickShotIsAttributable |
+| 2 | `shot(group, "composer")` at the end of the preview step, after the caption is typed, with the path in the `preview` line. | TTheComposerShotIsAttributable |
+| 3 | The `row_check` line carries `want=<planned name>` next to `read_a` and `read_b`, so the planned name no longer has to be joined from the store. | TTheRowClickShotIsAttributable::test_the_row_check_line_carries_the_planned_name |
+| 4 | `_read_text` hands the model the crop only unless `full_screen=True`; the retake re-crops, so a retry cannot widen the view. The row and chip reads (the ones that decide a name) are crops; the post-kind read keeps the screen. Before this, the model saw the search field holding the exact name it was asked to read, and only the prompt kept it off. | TTheNameReadsGetTheCropOnly (3) |
+| 5 | docs/evidence.md corrected: it claimed a screenshot after each step, which was never true. It now lists `run-<ts>.jsonl`, `gemini_chat-<ts>.jsonl`, the three shot tags and the `attempts.shot` column. | - |
+| why | Rio on copy 14: the row read passed the full screenshot to the model, so the search field with the typed name was in the image and the prompt was the only defence; and a dry window had no click-moment picture, so a reviewer could not compare a `dry_ok` with the row that was actually clicked. | - |
