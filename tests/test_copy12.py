@@ -265,7 +265,7 @@ class TCalibrateCheckOnEachScreen(unittest.TestCase):
         self.assertEqual(code, 0, "\n".join(said))
         text = "\n".join(said)
         self.assertIn("check passed", text)
-        self.assertIn("checked on their own screens: 2 OK, 0 MISMATCH, 0 NOT_ON_SCREEN", text)
+        self.assertIn("checked on their own screens: 2 OK, 0 OK-empty, 0 MISMATCH, 0 UNSTABLE, 0 NOT_ON_SCREEN", text)
         self.assertEqual(len(asked), 2, "each control must be prompted on its own screen")
         self.assertGreaterEqual(len(grabs), 3, "one screenshot was reused for the controls")
 

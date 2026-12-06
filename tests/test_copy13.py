@@ -187,7 +187,9 @@ class TRowShape(unittest.TestCase):
             self.assertFalse(imagelogic.ROW_INK_MIN <= ink <= imagelogic.ROW_INK_MAX, (ink, span, levels))
 
     def test_only_the_group_row_is_a_content_control(self):
-        self.assertEqual(anchors.CONTENT, ("first_result",))
+        # Copy 22 (Rio's condition): the optional row-pitch box is a group row too, so it is checked by shape as well
+        # and no pixel signature is used for it anywhere.
+        self.assertEqual(anchors.CONTENT, ("first_result", "second_result"))
         for n in ("share_button", "share_dialog", "search_field", "chip", "next_button", "caption_box", "post_button"):
             self.assertNotIn(n, anchors.CONTENT, n)
 

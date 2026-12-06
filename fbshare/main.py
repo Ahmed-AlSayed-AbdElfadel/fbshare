@@ -516,9 +516,19 @@ def cmd_remove_startup(args):
 def cmd_calibrate(args):
     root = root_dir()
     from . import anchors, capture, calibrate
+    actions = [bool(args.check), bool(args.add), bool(getattr(args, "set_kind", None))]
+    if sum(actions) > 1:
+        say("REFUSED: one_at_a_time")               # copy 23: --check, --add and --set-kind are three different jobs
+        return 1
     capture.dpi_aware()
     if args.check:
         return calibrate.verify(root, say, ask=input)
+    if getattr(args, "set_kind", None):
+        try:
+            return calibrate.set_kind(root, args.set_kind, args.drawn_on, say=say)
+        except anchors.AnchorError as e:
+            say("REFUSED: " + e.why)
+            return 1
     if args.add:
         try:
             return calibrate.add_control(root, args.add, say=say, ask=input)
@@ -543,6 +553,10 @@ def build_parser():
     c = sub.add_parser("calibrate"); c.add_argument("--check", action="store_true"); c.add_argument("--kind", default="normal", choices=("normal", "reel"))
     c.add_argument("--add", default=None, metavar="CONTROL",
                    help="add one optional box to the existing calibration and leave the rest untouched (copy 19)")
+    c.add_argument("--set-kind", default=None, metavar="KIND",
+                   help="relabel the calibration's post kind and change nothing else (copy 23)")
+    c.add_argument("--drawn-on", default=None, metavar="KIND",
+                   help="the kind of post the existing boxes were drawn on; --set-kind refuses unless it matches")
     sub.add_parser("remove-startup")
     rb = sub.add_parser("rollback"); rb.add_argument("--list", action="store_true")
     rb.add_argument("--restore"); rb.add_argument("--dry-run", action="store_true")

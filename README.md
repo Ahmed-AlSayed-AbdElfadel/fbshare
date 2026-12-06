@@ -14,6 +14,7 @@ Commands (Windows Terminal, in the program folder):
 - py -m fbshare.main set-key       saves the Gemini key (hidden prompt, DPAPI)
 - py -m fbshare.main calibrate     fresh calibration v2 in the dedicated Chrome profile
 - py -m fbshare.main calibrate --add second_result   add one optional box to the calibration you already have
+- py -m fbshare.main calibrate --set-kind reel --drawn-on reel   relabel the post kind, change nothing else
 - py -m fbshare.main groups groups.csv   all-or-nothing import of one page
 - py -m fbshare.main import-342   one command: the 3.4.2 accepted_groups.csv in, every page imported
 - py -m fbshare.main run           DRY run: every step except Post

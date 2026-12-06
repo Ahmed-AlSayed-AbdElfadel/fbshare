@@ -12,11 +12,18 @@ ITEMS = ("share_button", "share_dialog", "search_field", "first_result", "chip",
 # Req 152 (copy 13): controls whose pixels legitimately differ on every run. The first group row shows that group's
 # own name and avatar, so an exact picture comparison would refuse every group except the one calibrated. These are
 # checked by shape instead, and the row's identity is the two vision reads before the click.
-CONTENT = ("first_result",)
+# Copy 22 (Rio's condition): `second_result` joins this set, so no pixel signature is used anywhere it is verified.
+# Both entries are group rows, and a row's pixels are another group's every run. `first_result` is the row that is
+# clicked; `second_result` is only a geometry reference for the row pitch and is never clicked.
+CONTENT = ("first_result", "second_result")
 # Copy 19: the row directly below `first_result`. Optional, so an existing calibration keeps working: it gives the row
 # PITCH, and the pitch is what lets the run read and click the second, third and fourth visible row instead of only the
 # first. Facebook's group search ranks other groups first for a long name, so the first row alone could never match.
 OPTIONAL = ("second_result",)
+# Copy 20: the controls a run cannot work without. `chip` and `next_button` are offered by the calibration walk but this
+# UI does not have them, and a run without them works from the group row, so a file that lacks them is a complete file.
+# `add_control` used to require every name in ITEMS, which made the copy 19 top-up refuse Ahmed's own calibration.
+REQUIRED = ("share_button", "share_dialog", "search_field", "first_result", "caption_box", "post_button")
 
 
 class AnchorError(Exception):

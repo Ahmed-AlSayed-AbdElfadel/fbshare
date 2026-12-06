@@ -572,9 +572,12 @@ class TAddingOneBox(unittest.TestCase):
 
 # ---------------------------------------------------------------- the build itself
 class TTheBuildIsReview19(unittest.TestCase):
-    def test_the_marker_is_review_19(self):
+    """Copy 20 moved the exact marker string to tests/test_copy20.py, because the marker names the build. What stays
+    here is the property: a marker exists and this copy's test file ships."""
+
+    def test_the_marker_exists(self):
         import fbshare
-        self.assertEqual(fbshare.MARKER, "review-19")
+        self.assertTrue(fbshare.MARKER.startswith("review-"), "the build marker is missing")
         self.assertTrue(os.path.exists(os.path.join(ROOT, "tests", "test_copy19.py")))
 
     def test_the_two_questions_have_one_definition(self):
@@ -605,7 +608,7 @@ class TTheBuildIsReview19(unittest.TestCase):
 
     def test_the_optional_row_box_is_offered_and_not_required(self):
         self.assertIn("second_result", anchors.OPTIONAL)
-        self.assertNotIn("second_result", anchors.CONTENT)
+        self.assertIn("second_result", anchors.CONTENT)      # copy 22: checked by shape, never by pixels
         self.assertNotIn("second_result", anchors.ITEMS)
 
 

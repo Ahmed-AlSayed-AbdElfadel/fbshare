@@ -122,6 +122,45 @@ Additive only: a new module `fbshare/import342.py` and a new CLI command. Nothin
 | 2 | `calibrate --check` grabs each control once, so a box over a playing reel passed the check and then killed the run. It now grabs the box a second time 1.2 s later and compares it with itself: `UNSTABLE <name> (this box changed between two grabs 1.2 s apart ...)`, the check fails, and the summary keeps its existing shape with one extra line naming the unstable controls. | TCalibrateCheckReportsAMovingBox (5) |
 | why | The first dry window on copy 15: three groups failed in 12 seconds, `attempts.note = screen_not_stable`, no per-group log line, so they died before the first click. Ahmed's per-box motion read confirmed four boxes sit on moving pixels on the post screen. The anchor check before each click is untouched, and no recalibration is needed. | - |
 
+## Copy 23 (a supported relabel instead of a re-walk)
+
+| item | change | test |
+|---|---|---|
+| 1 | `calibrate --set-kind <kind> --drawn-on <kind>` changes `post_kind` and the file's note, and nothing else: every box, anchor and other field is unchanged, and the old file is kept as `calibration.json.bak`. | test_copy23.py::TCondition1OnlyTheKindChanges (3) |
+| 2 | It refuses a file that is not a complete v2 calibration with the six required boxes. | test_copy23.py::TCondition2AnIncompleteFileIsRefused (2) |
+| 3 | It prints the before and the after, and writes the change and the caller's assertion into the file's own note with the date and the command form. | test_copy23.py::TCondition3ItPrintsAndRecords (2) |
+| 4 | The relabel is not proof on its own: the documented sequence is relabel, `calibrate --check` (`post kind reel`, 7 OK, `second_result` OK-shape or OK-empty, 0 MISMATCH, 0 UNSTABLE), `preflight`, then the dry run. | docs/laptop_sequence.md step 10b, docs/calibration.md |
+| 5 | It cannot claim boxes drawn on a normal post are a reel calibration: `--drawn-on` is required, a mismatch is refused, and the assertion is recorded in the note. A kind outside `normal`/`reel` is refused on either side, and two jobs in one command refuse `one_at_a_time`. | test_copy23.py::TCondition5ItCannotClaimWhatWasNotDrawn (4), TTheCommand (4) |
+| why | Ahmed's calibration says `post_kind normal` while the target post is a reel, so a run refuses it with `calibration_kind_mismatch`. Rio approved a relabel with conditions rather than a full re-walk. | - |
+
+## Copy 22 (Rio's four conditions on the row-shape check)
+
+| item | change | test |
+|---|---|---|
+| 1 | `second_result` joins `anchors.CONTENT`, so no pixel signature is used for it anywhere it is verified. A test patches `anchors.verify` to raise and the check still passes the row box. | test_copy22.py::TCondition1NoPixelSignature (2) |
+| 2 | An empty row box is explicit and counted on its own: `OK-empty second_result (...)` in the line and `6 OK, 1 OK-empty, 0 MISMATCH, 0 UNSTABLE, 0 NOT_ON_SCREEN (7 calibrated)` in the summary. `UNSTABLE` joins the summary as a count. | test_copy22.py::TCondition2TheEmptyRowIsCounted (2) |
+| 3 | Only near-empty is the exception: a solid or dark-overlay fill (ink above 0.98), a box off the screen, in another column, above the first row, several rows down, or with a wrong height still fails, and `--add` refuses the same boxes. A box over a white panel reads as near-empty and passes, which is stated here rather than hidden: the box is never clicked, so nothing can follow from it. | test_copy22.py::TCondition3OnlyNearEmptyIsTheException (8) |
+| 4 | The run is untouched: `second_result` is in no step's click targets, the pitch rule is the same, the row scan still clicks the row two reads call the plan, `MAX_ROWS` is still 3, and `row_guard` plus the anchor tolerance are unchanged. | test_copy22.py::TCondition4TheRunIsUntouched (4) |
+| 5 | `--check` and `--add` return the same verdict for the same box, through `calibrate.second_row_verdict`. | test_copy22.py::TTheTwoPathsStillAgree (3) |
+| why | Rio agreed with row-shape verification and set four conditions on it. Two of them the copy 21 diff did not meet: `second_result` was outside `CONTENT`, and an empty box was reported as a plain `OK`. | - |
+
+## Copy 21 (the row-pitch box is a row, not a picture)
+
+| item | change | test |
+|---|---|---|
+| 1 | `calibrate --check` verified `second_result` with `anchors.verify`, a pixel signature of the box. That box is a group row: another group's name and avatar, or nothing at all when the search returned one result, so the signature could never match and a correct calibration failed with `MISMATCH second_result anchor_mismatch:second_result` while the other six controls read OK. It is verified by shape now, the same bounds `first_result` uses, plus the geometry that makes it a row pitch at all, and an empty box is a pass with a note. | test_copy21.py::TTheRowBoxIsCheckedByShape (7) |
+| 2 | `--add` and `--check` read one verdict, `calibrate.second_row_verdict`, so a box over a solid fill, over the search field, off the screen or several rows down is refused by both paths. | test_copy21.py::TTheTwoPathsAgree (3) |
+| 3 | Nothing else moved: the pitch rule, the other `add_control` validations, the driver's use of the box and every guard are unchanged, and `first_result` still reports `MISMATCH` on an empty box. | test_copy21.py::TNothingElseMoved (2), TTheRowBoxIsCheckedByShape::test_the_first_row_is_still_refused_when_it_is_empty |
+| why | The box was added so a long Arabic group name could be found in row 2 or 3. It was then checked as if it were a fixed control, and it failed on the laptop on a calibration that was right. The verification method was the bug, not the drawing. | - |
+
+## Copy 20 (the top-up on the file that actually exists)
+
+| item | change | test |
+|---|---|---|
+| 1 | `add_control` checked completeness against every name in `anchors.ITEMS`, which includes `chip` and `next_button`, so `calibrate --add second_result` refused Ahmed's own calibration with `calibration_incomplete:chip,next_button` while `calibrate --check` reported the same file clean. The check now uses `anchors.REQUIRED`, the six controls a run cannot work without; a missing optional control is not an incompleteness, and a missing required one is still refused by name. Nothing else in the top-up changed. | test_copy20.py::TTheTopUpOnTheLaptopFile (6), TTheRequiredSet (2) |
+| 2 | The build marker is `review-20`; the copy 19 marker test now pins the property (a marker exists) rather than the literal string. | test_copy20.py::TTheBuildIsReview20 (2) |
+| why | The top-up was built so Ahmed would not redraw six boxes, and it refused on exactly the file it was built for. The tests that shipped with it used a calibration that held all eight names, so they could not see it. The new tests build the file Ahmed has (six boxes, no chip, no next_button) and pin both directions: the add succeeds there, and a file missing a required box is still refused. | - |
+
 ## Copy 19 (the name read, every visible row, and a control that hides over video)
 
 | item | change | test |

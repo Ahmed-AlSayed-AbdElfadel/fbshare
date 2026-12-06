@@ -51,14 +51,25 @@ Three things must be true before step 10, because the calibration is drawn on on
     `second_result box saved, the other 6 controls are untouched` plus `previous file kept as ...calibration.json.bak`.
     It refuses with `REFUSED: screen_size_changed` or `chrome_window_moved` if the window moved, and with
     `REFUSED: second_result_not_below_first_result` if the box was drawn on the first row. A refusal changes nothing.
+10b. If the calibration's kind is wrong (the walk ran without `--kind`, so the file says `normal` while the post is a
+    reel), relabel it instead of redrawing seven boxes:
+    `py -m fbshare.main calibrate --set-kind reel --drawn-on reel`
+    Expect `post kind: normal -> reel`, `the note records the assertion: the boxes were drawn on a reel post`, and
+    `previous file kept as ...calibration.json.bak`. It refuses with `REFUSED: drawn_on_required` if you leave out
+    `--drawn-on`, and with `REFUSED: drawn_on_mismatch:...` if the two disagree. It changes nothing else: the boxes,
+    the anchors and the screenshots are the ones you drew. This is not proof on its own, so it is followed by 11, 15
+    and 16 in that order, and the check must show `post kind reel`.
 11. `py -m fbshare.main calibrate --check`
     Geometry first: `geometry: ok (WxH)`, or it stops with `geometry: screen_size_changed` / `chrome_window_moved` and
     does not check the controls at all. Then one control at a time: it prints `check: <control>` with an Arabic line
     saying which screen that control lives on, you open that screen, press Enter, and it reads that screen. `OK` means
     the anchor matched on its own screen, `MISMATCH` means it did not, `NOT_ON_SCREEN` means you pressed `s` because
-    that screen never opened. Expect a line `checked on their own screens: N OK, 0 MISMATCH, M NOT_ON_SCREEN`, then the
+    that screen never opened. Expect a line
+    `checked on their own screens: N OK, 0 OK-empty, 0 MISMATCH, 0 UNSTABLE, M NOT_ON_SCREEN`, then the
     report line with profile, window, screen, dpi, zoom, chrome version and post kind, then `check passed`. The controls
     sit on three different screens, so this walks them the same way the calibration does. One line reads
+    `OK-empty second_result (no second row on screen ...)` is a pass, not a failure, and it is counted as `OK-empty` in
+    the summary line: that box only measures the row pitch, so a search that returned one result is fine.
     `OK first_result (row shape; the name is read at run time)`: the group row shows whichever group is in it, so the
     check only refuses an empty box, not its pixels or its richness, so the same line comes back for any name you type,
     a short one and a long one alike. Each control is also grabbed twice 1.2 s apart: `UNSTABLE <control>` means that
@@ -112,6 +123,9 @@ Three things must be true before step 10, because the calibration is drawn on on
 | `FAIL ...` in `audit` | a startup entry, a flag, or a missing calibration | send Main the FAIL line |
 | `no groups to work on` | groups not imported | run step 14 |
 | `REFUSED: second_result_not_below_first_result` / `..._pitch_out_of_range` / `..._not_aligned_with_first_result` | the added box is not the row under the first row | draw a box on the SECOND group row in the list, in the same column as the first |
+| `REFUSED: drawn_on_required` | `--set-kind` was called without saying which kind the boxes were drawn on | add `--drawn-on <the kind you calibrated on>` |
+| `REFUSED: drawn_on_mismatch:normal!=reel` | the kind you asked for differs from the kind you said the boxes were drawn on | relabel only when the boxes really were drawn on that kind, otherwise run the walk again with `--kind` |
+| `REFUSED: one_at_a_time` | two of `--check`, `--add`, `--set-kind` in one command | run them one at a time |
 | `caption_missing:<page>` | that page has no caption in config.json | add one string for that page, repeat step 13 |
 | `post_kind_mismatch` | the post on screen is not the configured kind | fix `post_kind`, or recalibrate with the right `--kind` |
 | `three_failures`, `verification_or_restriction`, `session_expired` | the session stopped itself | stop, send Main the summary line |

@@ -91,10 +91,15 @@ def verify(root, say=print, screen=None, names=None, ask=None, sleep=None, stabi
 
     Pass = geometry fine, at least one control checked, and none mismatched on its own screen.
 
-    A content control (`anchors.CONTENT`, the first group row) can never match its own calibrated pixels, because the
+    A content control (`anchors.CONTENT`, the two group rows) can never match its own calibrated pixels, because the
     row is a different group's every time. It is reported on its structure instead: `OK first_result (row shape; the
     name is read at run time)` when a rendered row is in the box, `MISMATCH first_result row_not_rendered...` when the
-    box is empty. So the check answers the same way for any search term, which is how it is run on the laptop."""
+    box is empty. So the check answers the same way for any search term, which is how it is run on the laptop.
+
+    Copy 22: the optional row-pitch box is one of those rows, and it can legitimately be empty when the search returned
+    one result, so it is reported as `OK-empty second_result (...)` and counted separately in the summary line. It is
+    checked before the `CONTENT` branch on purpose: the shape gate there refuses an empty box, which is right for the
+    row that gates a click and wrong for a box that only measures the distance between rows."""
     screen = screen or capture
     sleep = sleep or time.sleep
     capture.dpi_aware()
@@ -115,7 +120,7 @@ def verify(root, say=print, screen=None, names=None, ask=None, sleep=None, stabi
         return 1
     say("geometry: ok (%dx%d)" % (img.size[0], img.size[1]))
     todo = list(names or [n for n in (anchors.ITEMS + anchors.OPTIONAL) if n in data["items"]])
-    good, mismatch, not_opened, unstable = [], [], [], []
+    good, empty, mismatch, not_opened, unstable = [], [], [], [], []
     for name in todo:
         say("")
         say(check_prompt_for(name))
@@ -124,8 +129,17 @@ def verify(root, say=print, screen=None, names=None, ask=None, sleep=None, stabi
             say("NOT_ON_SCREEN " + name)
             continue
         shot = screen.grab()
+        absent = False
         try:
-            if name in anchors.CONTENT:
+            if name in anchors.OPTIONAL:
+                # Copy 21/22: the row-pitch box is a group row and never a fixed control. Shape, plus the geometry that
+                # makes it a row pitch at all; no pixel signature, and an empty box is its own outcome, not a failure.
+                state, why = second_row_verdict(data, (data["items"][name] or {}).get("box"), shot)
+                if state == "mismatch":
+                    raise anchors.AnchorError(why)
+                absent = state == "empty"
+                note = " (" + why + ")"
+            elif name in anchors.CONTENT:
                 anchors.verify_shape(data, name, shot)
                 note = " (row shape; the name is read at run time)"
             else:
@@ -135,6 +149,10 @@ def verify(root, say=print, screen=None, names=None, ask=None, sleep=None, stabi
             mismatch.append(name)
             say("MISMATCH " + name + " " + e.why)
             continue
+        if absent:
+            empty.append(name)
+            say("OK-empty " + name + note + " - no second row was on screen; the pitch is only used when one is")
+            continue
         moving = _motion(data, name, shot, screen, sleep, stability_gap)
         if moving:
             unstable.append(name)
@@ -143,8 +161,8 @@ def verify(root, say=print, screen=None, names=None, ask=None, sleep=None, stabi
         good.append(name)
         say("OK " + name + note)
     say("")
-    say("checked on their own screens: %d OK, %d MISMATCH, %d NOT_ON_SCREEN (%d calibrated)" % (
-        len(good), len(mismatch), len(not_opened), len(todo)))
+    say("checked on their own screens: %d OK, %d OK-empty, %d MISMATCH, %d UNSTABLE, %d NOT_ON_SCREEN (%d calibrated)" % (
+        len(good), len(empty), len(mismatch), len(unstable), len(not_opened), len(todo)))
     if unstable:
         say("unstable, so not usable as an anchor: " + ", ".join(unstable))
     missing = [n for n in anchors.ITEMS if n not in data["items"]]
@@ -162,7 +180,7 @@ def verify(root, say=print, screen=None, names=None, ask=None, sleep=None, stabi
     if mismatch:
         say("check failed: " + ", ".join(mismatch) + " did not match on their own screen (redo the calibration)")
         return 1
-    if not good:
+    if not (good or empty):
         say("check failed: nothing was checked (every screen was skipped)")
         return 1
     say("check passed")
@@ -220,6 +238,83 @@ def _add_refusal(data, name, box, size):
     return ""
 
 
+def second_row_verdict(data, box, img):
+    """Copy 21: the check for the optional row-pitch box, one function used by `--add` and by `--check`, so the two
+    paths cannot disagree.
+
+    `second_result` is a group row: its pixels are whatever the search returned, another group's name and avatar, and
+    when the list holds one result the box is empty. A pixel signature can never match it, which is why
+    `calibrate --check` reported `MISMATCH second_result anchor_mismatch:second_result` on a correct calibration. So it
+    is verified the way the group row is verified, by shape, plus the geometry that makes it a row pitch at all.
+
+    Returns ("ok" | "empty" | "mismatch", note). An empty box is a pass with a note: the box is a geometry reference
+    for the row pitch, never a control that is clicked, and no second row being on screen at check time is legitimate.
+    """
+    why = _add_refusal(data, "second_result", box, img.size)
+    if why:
+        return "mismatch", why
+    ink, span, levels = imagelogic.row_shape(img.crop(tuple(box)))
+    numbers = "ink %.3f, span %.2f, levels %d" % (ink, span, levels)
+    if ink > imagelogic.ROW_INK_MAX:
+        return "mismatch", "row_not_rendered:second_result (%s)" % numbers
+    if ink < imagelogic.ROW_INK_MIN:
+        return "empty", "no second row on screen (%s)" % numbers
+    return "ok", "row shape (%s)" % numbers
+
+
+KINDS = ("normal", "reel")
+
+
+def set_kind(root, kind, drawn_on=None, say=print):
+    """Copy 23: relabel the post kind of a calibration that already exists, and change nothing else.
+
+    Ahmed's walk ran without `--kind`, so his file says `normal` while the target post is a reel, and a run refuses
+    that with `calibration_kind_mismatch`. Redrawing seven boxes to change one word is not worth it, and a command that
+    quietly rewrote the kind would be a way to claim boxes drawn on a normal post are a reel calibration. So the caller
+    has to say which kind the boxes were drawn on (`--drawn-on`), a mismatch is refused, and the assertion is written
+    into the file's own note.
+
+    Only `post_kind` and `note` differ afterwards; every box, anchor and screenshot reference is unchanged, the file is
+    rewritten by the same writer every calibration uses, and the previous file is kept as `calibration.json.bak`. A
+    file that already says the kind is left alone and nothing is written.
+    """
+    kind = (kind or "").strip().lower()
+    drawn = (drawn_on or "").strip().lower()
+    if kind not in KINDS:
+        raise anchors.AnchorError("unknown_kind:" + (kind or "missing"))
+    if not drawn:
+        raise anchors.AnchorError("drawn_on_required")          # the caller asserts the kind of the boxes, every time
+    if drawn not in KINDS:
+        raise anchors.AnchorError("unknown_kind:" + drawn)
+    if drawn != kind:
+        raise anchors.AnchorError("drawn_on_mismatch:%s!=%s" % (drawn, kind))
+    path = os.path.join(root, "calibration.json")
+    data = anchors.load(path)                                   # refuses an old or an empty file
+    missing = [n for n in anchors.REQUIRED if n not in data["items"]]
+    if missing:
+        raise anchors.AnchorError("calibration_incomplete:" + ",".join(missing))
+    before = (data.get("post_kind") or "").strip().lower()
+    if before == kind:
+        say("post kind: %s (already, nothing written)" % kind)
+        return 0
+    with open(path, "rb") as f:
+        old = f.read()
+    with open(path + ".bak", "wb") as f:                        # undo is copying this back
+        f.write(old)
+    data["post_kind"] = kind
+    stamp = time.strftime("%Y-%m-%d %H:%M")
+    note = data.get("note") or ""
+    data["note"] = (note + ("; " if note else "") +
+                    "post_kind relabelled %s -> %s on %s; the caller asserted the boxes were drawn on a %s post "
+                    "(calibrate --set-kind %s --drawn-on %s); no box changed" % (
+                        before or "?", kind, stamp, drawn, kind, drawn))
+    anchors.save(path, data)
+    say("post kind: %s -> %s" % (before or "?", kind))
+    say("the note records the assertion: the boxes were drawn on a %s post" % drawn)
+    say("previous file kept as " + path + ".bak")
+    return 0
+
+
 def add_control(root, name, say=print, screen=None, mouse=None, ask=input, sleep=time.sleep, seconds=6):
     """Copy 19: add ONE optional box to the calibration the run already uses, and leave every other box exactly as it
     is. Ahmed should not redraw six boxes to measure one row pitch.
@@ -232,7 +327,7 @@ def add_control(root, name, say=print, screen=None, mouse=None, ask=input, sleep
     if name not in anchors.OPTIONAL:
         raise anchors.AnchorError("not_optional:" + name)
     data = anchors.load(path)
-    missing = [n for n in anchors.ITEMS if n not in data["items"]]
+    missing = [n for n in anchors.REQUIRED if n not in data["items"]]      # copy 20: the required set, not every name
     if missing:
         raise anchors.AnchorError("calibration_incomplete:" + ",".join(missing))
     screen = screen or capture
@@ -254,10 +349,10 @@ def add_control(root, name, say=print, screen=None, mouse=None, ask=input, sleep
     _wait(seconds, sleep, say, "now the BOTTOM-RIGHT corner")
     x2, y2 = mouse.pos()
     box = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
-    why = _add_refusal(data, name, box, img.size)
-    if why:
-        raise anchors.AnchorError(why)
     shot = screen.grab()
+    state, why = second_row_verdict(data, box, shot) if name == "second_result" else (_add_refusal(data, name, box, shot.size), "")
+    if state == "mismatch":
+        raise anchors.AnchorError("second_result_not_a_row" if why.startswith("row_not_rendered") else why)
     had = name in data["items"]
     with open(path, "rb") as f:
         before = f.read()

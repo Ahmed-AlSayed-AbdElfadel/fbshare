@@ -1,14 +1,14 @@
-# File manifest - fbshare 4.0.0, review copy 19
+# File manifest - fbshare 4.0.0, review copy 23
 
 Commit: (filled by whoever pushes this copy) (the hash of the pushed commit, added by whoever pushes this copy).
 
-The tree hash is the sha256 of the 81 sorted "<sha256>  <path>" lines below: two spaces between the
+The tree hash is the sha256 of the 85 sorted "<sha256>  <path>" lines below: two spaces between the
 hash and the path, one line per row, each ending with a newline, sorted by path. Recompute it from this
 table and compare:
 
-Tree hash: 8738679bfc74029fc2ce2df4eb5dc9a1c20ccb99a6ea2b3da9f15d9fad4a37f3
+Tree hash: 48b240b4d9bf7aa08216a16b8e20e2d023cedae4cae565f7b6c78ce9b2da2d09
 
-81 files.
+85 files.
 Every shipped file with its SHA-256, one row per real file in the tree. This file itself is not listed:
 its own hash cannot be inside itself. RELEASE.sig covers the installable files (fbshare/*.py, tests/*.py,
 VERSION, README.md, config.example.json, .gitignore).
@@ -16,34 +16,34 @@ VERSION, README.md, config.example.json, .gitignore).
 | file | bytes | sha256 |
 |---|---|---|
 | .gitignore | 178 | de8dbb07f9c881ef631ee7feb75ade7a2cae232320461f805f849d840608d1fb |
-| CHANGELOG.md | 18874 | 1216cc7daef05df377f2526d854523657950a87cb146d04f37bf123ddb3a7923 |
-| README.md | 1801 | 9665c0769c0618f176e74c5eab6e154ab139ecc919e2cff58de8e36c29e76a32 |
+| CHANGELOG.md | 24521 | d0a29c2f12e45669afeb706b3318565094d97e18a6c108985dccb5cec66e8341 |
+| README.md | 1909 | 7d3683af7b60afc9b62acb1e95368de19bdb4d7a22228ee963932bfcb1858b0d |
 | VERSION | 6 | e1d49c569ae09b2ede16e2d83820a3809b35eb6c44c13ba9b5330598d6b8f43c |
 | config.example.json | 591 | 0322686e57eeb65d1876eb02a9a86fe4179be8c25dc94d9ba567c6a0f11c8e35 |
 | docs/audit_public.py | 18142 | 69a7733c1013544bb4a9c9183818a26f484b2a4ed58042052db0b9d562b39722 |
-| docs/calibration.md | 5087 | 1eb7c9ac02dbf1794cf7d97b4470d1a5fe06def8dac54fd28b2a1eeb149b88a7 |
+| docs/calibration.md | 7141 | 684c6baab578daa35a8d014836e2eb6ae22ec15c59b1cc880334c825f51d77d6 |
 | docs/evidence.md | 9149 | 6dac68e0540de3a3065dc3a3ab48a08cb8e732bb20d3a5d1d0ea965637d489a0 |
 | docs/gemini_prompts.md | 4004 | cadd69f95f037fb04a96c1b00412522ea2c92e2973b37b241304590f24877f05 |
 | docs/guard_proof.md | 11688 | 590909e8a65041b34791f505fa9d7eac0bb521e85f7329c5ffa658633c0ac58b |
 | docs/key_import.md | 3818 | 97d1d063c8208f73b349bcce447a846a873c3a1acaf938c187c1763f2eb9b09c |
-| docs/known_fixes.md | 33762 | 4159957d4a7308aeff37989154dd9ddb39e2932119ef9a54f5a3bce5e52f656d |
-| docs/laptop_sequence.md | 9951 | 2801adb8a755f9a43818041cedb5dbe4a4fc03c3de3c1e17e11604551a4db60b |
+| docs/known_fixes.md | 39854 | 7c25d6043c58fbeda8d42a8c440a076a1520ab39ef08bea63f0213e18c109b73 |
+| docs/laptop_sequence.md | 11477 | b9a9ef34de291a414e48b25f651c9399564ff58d1c362595be91be51781b336a |
 | docs/launcher.md | 2421 | 110564d491eab70336ab25b72e217ca75a1588bf2a652665abbef53b9888c40f |
 | docs/make_tables.py | 6524 | accc869ceba0701b764f6c68887553a121bdf2a9d37bcb3e65be015db12c2cb6 |
 | docs/open_items.md | 582 | a1d95e2f813e87e586db5473c68eb2e1ef1c9be82c7576942eb478edf2c981c4 |
 | docs/remove_startup.md | 976 | ebd68f44d9a66ce91072193383dd0a5609347bdf97f6e252e6384961a2c4e0bd |
-| docs/requests_table.md | 15531 | 474e35f0f2aa3f07c5bbe90a2b1e731604c2c03e8a71b9b106d0d7eb44953b7b |
+| docs/requests_table.md | 15504 | 7433503f71f68b426dc2e980e2a7c4f5ab9a6aaf70723a761d50f5f0b32c016d |
 | docs/screen_criteria.md | 2226 | 98004310c9b8090f8e5da8105fcfe1482b74ee694e1e57dff598e7c1600a67f0 |
 | docs/selfcheck.py | 2859 | a54050e7ea5945768c9a7f2a1a409c38e133ceb3674bd351748ebec2db3915cd |
-| docs/test_list.md | 46176 | 66d71baf7f3463fc48656ce35b00028ca641b5d6857d2466bbd2f267abe2ebdc |
-| fbshare/__init__.py | 567 | ed57b34d530422e3b969b9a1d27204d6051667922bf46a9131f658269686e60c |
-| fbshare/anchors.py | 5682 | df19191b9f4f3d9bc140696a0f592765c404f189cfbaad7e22284d3290f52d89 |
+| docs/test_list.md | 53107 | 5a20be76a270a7aba5ad222211f5517ad24c1ebc03ac75286a5b3ec5d1b93cf3 |
+| fbshare/__init__.py | 567 | 087b5be672275022bde0d1dd28ba640dd097e6a776f2c596c6b13c999dc6f821 |
+| fbshare/anchors.py | 6487 | e0a03ac194a32ba7c7c817f5dd59c7b8c40765357ea57c46ceb08a6e1e637838 |
 | fbshare/appsettings.py | 5727 | b643411aaf92409edf122628741c095d39bd2d7acd9d3fc6e5d597b336a9c5b3 |
 | fbshare/audit.py | 4150 | 1f558be71a8c072fb65ee72c8ab4648464ffa3eed7b61047813dbbfcd153ffaf |
 | fbshare/behavior.py | 4772 | 649231a2c13923157433a0db213ebdbc4edb0131fe19beb3a1cb1a0857fe25fb |
 | fbshare/bridge.py | 27465 | 544e942db1cb8f3e6b22edd0620d75572e102813c0e1a7f52f5047089d47cca2 |
 | fbshare/browser.py | 3435 | 8cc8623bcf9cca9083906d3e0e2b040638d1548f11c4805c3e9799b7a161ac36 |
-| fbshare/calibrate.py | 17490 | a297d669014ffc2a964add7b01d2153e7719a02a28de05b23e2e41adce54a9fe |
+| fbshare/calibrate.py | 23200 | 6935fbdc02de17b48b05b4a7a6b681c82500c8f05c4557c2da28c9f1386bd653 |
 | fbshare/capture.py | 3390 | e13f72b60592e13d76a9e66bbb6276bdf34790c8849107ad64f4b39bf00ac4b4 |
 | fbshare/chrome.py | 4692 | b7d55ebdd128b5923e0dfde84dca4458b5e208a9d5800ef4d85034090057943f |
 | fbshare/cmdsign.py | 3225 | 20f0724524a625cf3116fe24443982b95128db2acf907b665bd32b9471c229e4 |
@@ -56,7 +56,7 @@ VERSION, README.md, config.example.json, .gitignore).
 | fbshare/import342.py | 4853 | 58c9178397ed568068d2c68e8237d863100d33e985ca4ef735d0145c7c654f4b |
 | fbshare/keyimport.py | 2722 | 8224723c49b5a027357a8c88c64f616483f1914fefc75bc36d59136d27cd8571 |
 | fbshare/machine.py | 8262 | 10576d66da510a4cdf4bf76a086e8e558b20b494f7f2a046bf4e976d46115851 |
-| fbshare/main.py | 25279 | f9ec092d8b373b841e7e9ac6c6d508c4e9a14507dd1e6c37b8aa08e092aff3b7 |
+| fbshare/main.py | 26100 | e55ccf5fd615b96c47f977ced37292a728b6aef38323e11aaedff9f69d954ca4 |
 | fbshare/monitor.py | 3595 | 460845c73d17c42c404796d8723cc7bbd0bc0bc5bce11c437e4acd2c82a4a56d |
 | fbshare/orderfile.py | 3637 | 261a83a2be5887a832c74e7b958c4dd5208ead7310b72dcb95323f3ab37e516f |
 | fbshare/planner.py | 6157 | d832c5b8afe48b6882363f3638e26690164d9e35cbe2b13e64a79f40014a3c47 |
@@ -77,13 +77,17 @@ VERSION, README.md, config.example.json, .gitignore).
 | tests/test_adapters.py | 14903 | d1e549c1098fe27eacf775db2aac411f0cb79da8bdf0515067bc330266cbc84b |
 | tests/test_copy10.py | 11796 | d57c2afdbe12ee731a278cf9f3c25d265efb3c3d4525c4ee417e77767b237c86 |
 | tests/test_copy11.py | 14545 | cc6792d6c99fe9afbacca549566d5024003c65e9c0b99a3c573e5b3f90d6c43f |
-| tests/test_copy12.py | 17094 | fd5ff8e989010fbb961c7a6f3c10262a2fc0f8e4aa8e0a74766543e2147b7edf |
-| tests/test_copy13.py | 21083 | 3022ad74c78ea35b3078a32e3cb8434b58c7416f35a6c463f5b24bbf4b9eb95b |
+| tests/test_copy12.py | 17118 | 0abc62339182cc737b8f6b661c6b7c18455093d10d5bf168bbf43a86ccf3c4fe |
+| tests/test_copy13.py | 21275 | 0d06556151aae2057e64fb6f7967e421fa9897eeb98962061a763990152406e5 |
 | tests/test_copy15.py | 4969 | 1960b069dc08afd6691370d2d9f7889a71e913c9a278fc0e5f4c727f2ea1d3cc |
-| tests/test_copy16.py | 13011 | 6ff66cf4f9098c8b2427cc4dd11dcdc04b5e663e0f608740b9b3e8d0c6d6a0dd |
+| tests/test_copy16.py | 13206 | 1e0460b85d94d62ac2d0c899e01f377866b1c133817e4925d60b037c3ad66c21 |
 | tests/test_copy17.py | 22339 | 382568d034bc0371ade497ab72b0ef3ea1665b61bf1e4f8d4d463c63dd36303a |
 | tests/test_copy18.py | 15780 | 88becaa32db11fc46b56f01576b2aa6a07e20003c25fb758c68c90ebd9680303 |
-| tests/test_copy19.py | 27605 | 663bd8ae7d9a18f3af17ead1b89a7fe162f0d366726ffb389ccfbebaf21e261d |
+| tests/test_copy19.py | 27881 | 3a3fb1fe479ab522f4e14a9e78989a739b2ef4e5b0390bfc34876775e2ea18da |
+| tests/test_copy20.py | 6593 | ca26b98289b772edb73940a98cfbdf38a4f13272573b21a3c8963a5cc3fb9140 |
+| tests/test_copy21.py | 7789 | 896f7a58e5e79c5fd689f981f3a0116814710f62f5a0a75b9540bd5a9292e5b0 |
+| tests/test_copy22.py | 11641 | 728072afa132531d110e798c704d312720797ae1bc17b1de2191218c98135d35 |
+| tests/test_copy23.py | 9744 | b0e71b3aedf5640e5b760c22bb9dd29b7fb0e55b5fa3309e8814fca4e35fddab |
 | tests/test_copy6.py | 9740 | d0c38e4f59fdbcf82bb29be843dfa3ebf7851c8ddc68a158193d319d1ed4f6ac |
 | tests/test_copy7.py | 7460 | daaf3d731a3be891debb6600a8861bb2c4526830aca6a78b0bfc816e57180be2 |
 | tests/test_copy8.py | 9959 | 67438dad18ed4febb85ef436c423adea62517f49c8afaeb47ecd2cb973c83449 |

@@ -250,8 +250,10 @@ class TCalibrateCheckReportsAMovingBox(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("OK share_button", text)
         self.assertIn("OK caption_box", text)
-        self.assertIn("checked on their own screens: 2 OK, 0 MISMATCH, 0 NOT_ON_SCREEN (2 calibrated)", text)
-        self.assertNotIn("UNSTABLE", text)
+        self.assertIn("checked on their own screens: 2 OK, 0 OK-empty, 0 MISMATCH, 0 UNSTABLE, 0 NOT_ON_SCREEN "
+                      "(2 calibrated)", text)
+        self.assertIn("0 UNSTABLE", text)        # copy 22: the summary names the count; the detail line stays absent
+        self.assertNotIn("unstable, so not usable as an anchor", text)
 
     def test_the_two_grabs_are_one_point_two_seconds_apart(self):
         root = self.cal(["share_button"])

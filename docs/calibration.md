@@ -23,7 +23,17 @@ screen and the Chrome window are still the ones the file was made on, asks for t
 row under `first_result` (same column, a plausible gap and height), keeps the previous file as
 `calibration.json.bak`, and prints `second_result box saved, the other 6 controls are untouched`. A refusal prints
 `REFUSED: <why>`, changes nothing and exits 1. Only an optional control can be added this way; a required one is a
-full calibration.
+full calibration. A file that lacks `chip` and `next_button` is a complete file for this purpose, because the run works
+without them; a file missing one of the six the run needs is refused and names it.
+
+If the kind in the file is wrong (the walk was run without `--kind`, for example), relabel it instead of redrawing
+every box: `py -m fbshare.main calibrate --set-kind reel --drawn-on reel`. It changes `post_kind` and the file's note
+and nothing else, keeps the previous file as `calibration.json.bak`, prints the before and the after, and refuses a
+file that is not complete, a kind outside `normal`/`reel`, a missing `--drawn-on`, or a `--drawn-on` that differs from
+the kind being set. That last refusal is the point: the command cannot turn boxes drawn on a normal post into a reel
+calibration, and the assertion it is given is written into the note. The relabel is not proof on its own, so follow it
+with `calibrate --check` (expect `post kind reel`, 7 OK with `second_result` OK-shape or OK-empty, 0 MISMATCH,
+0 UNSTABLE), then `preflight`, then the dry run.
 
 `calibration.json` carries, besides the boxes:
 - `profile` - the dedicated Chrome profile folder used
@@ -45,6 +55,16 @@ own screen, `MISMATCH` when it does not, and `NOT_ON_SCREEN` when that screen wa
 the exception: it shows whichever group is in it, so it is reported as `OK first_result (row shape; the name is read at
 run time)` when the box holds a rendered row, and `MISMATCH first_result row_not_rendered...` when the box is empty (it refuses only an empty or solid-filled box, never a short name). That
 answer does not depend on the search term, so you can run the check again with another group name and get the same line.
+The optional `second_result` box is a group row too, so it is in `anchors.CONTENT` and no pixel signature is used for
+it anywhere. An empty box is its own outcome, counted on its own:
+`OK-empty second_result (no second row on screen (ink 0.000, ...)) - no second row was on screen; the pitch is only
+used when one is`, and the summary line reads
+`checked on their own screens: 6 OK, 1 OK-empty, 0 MISMATCH, 0 UNSTABLE, 0 NOT_ON_SCREEN (7 calibrated)`, so a reader
+sees that no row was visible. The box is a geometry reference for the row pitch and never a control that is clicked, so
+a search that returned one result is not a failure. Only near-empty is the exception: a box filled solid or by a dark
+overlay (ink above 0.98), a box off the screen, in another column, above the first row or several rows down still
+fails, and `calibrate --add` refuses the same boxes through the same check. One edge the ink floor cannot decide: a box
+over a white panel reads as near-empty, and is reported `OK-empty`.
 Each control is also grabbed twice, 1.2 s apart, and compared with itself: a box that moved between the two grabs
 prints `UNSTABLE <control>` and the check fails, because a box sitting on a playing video or an animating area can
 never be an anchor. Point that box at the control only and run the check again. It passes when geometry

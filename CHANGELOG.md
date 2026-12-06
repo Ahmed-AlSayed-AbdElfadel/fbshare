@@ -1,3 +1,63 @@
+# 4.0.0 (review copy 23)
+- `calibrate --set-kind <kind> --drawn-on <kind>` relabels the post kind of a calibration that already exists, for the
+  case Ahmed hit tonight: his walk ran without `--kind`, so the file says `normal` while the target post is a reel, and
+  a run refuses that with `calibration_kind_mismatch`. Redrawing seven boxes to change one word is not worth it.
+- It changes `post_kind` and the file's own `note`, and nothing else: every box, anchor, screenshot reference and other
+  field is unchanged, the file is rewritten by the same writer every calibration uses, and the previous file is kept as
+  `calibration.json.bak`. A file that already says the kind is left untouched and nothing is written.
+- It refuses a file that is not a complete v2 calibration with the six required boxes (`calibration_old`,
+  `calibration_incomplete:<names>`), a kind outside `normal` and `reel` (`unknown_kind:<kind>`), and a call without the
+  assertion (`drawn_on_required`).
+- The caller has to state which kind the boxes were drawn on, and a mismatch is refused
+  (`drawn_on_mismatch:<drawn>!=<kind>`), so the command can never turn boxes drawn on a normal post into a reel
+  calibration. The assertion is written into the file's note with the date and the command form, so the change is
+  attributable, and the command prints the before and the after.
+- The relabel is not proof on its own. The sequence is relabel, then a clean `calibrate --check` showing `post kind
+  reel`, 7 OK with `second_result` OK-shape or OK-empty, 0 MISMATCH, 0 UNSTABLE, then `preflight`, then the dry run.
+- `--check`, `--add` and `--set-kind` are three different jobs, so asking for two at once refuses `one_at_a_time`.
+- The build marker is `review-23`; the copy 22 marker test now pins the property and the exact string is pinned here.
+
+# 4.0.0 (review copy 22)
+- `second_result` joins `anchors.CONTENT`, the shape-checked controls, so no pixel signature is used for it anywhere it
+  is verified, `calibrate --check` included. Both entries are group rows: `first_result` is the row that is clicked,
+  `second_result` is only a geometry reference for the row pitch.
+- An empty row-pitch box is explicit and counted on its own: the line reads `OK-empty second_result (...)` and the
+  summary reads `6 OK, 1 OK-empty, 0 MISMATCH, 0 UNSTABLE, 0 NOT_ON_SCREEN (7 calibrated)`, so a reader sees that no
+  row was visible. `UNSTABLE` joins the summary as a count; the detail line is unchanged.
+- Only near-empty is the exception. A box filled solid or by a dark overlay (ink above 0.98), a box off the screen, in
+  another column, above the first row, several rows down or with a wrong height still fails, in `--check` and in
+  `--add` alike. One edge the ink floor cannot decide: a box over a white panel reads as near-empty and passes as
+  `OK-empty`. It is safe because the box is never clicked, so a row read from it finds no name and no click follows.
+- The run is untouched: the pitch rule, the row scan, `MAX_ROWS`, the driver's use of the box and every guard are
+  exactly copy 19's. `first_result` still reports `MISMATCH` when its box is empty.
+- The build marker is `review-22`; the copy 21 marker test now pins the property and the exact string is pinned here.
+
+# 4.0.0 (review copy 21)
+- `calibrate --check` no longer fails a correct calibration on the optional row-pitch box. `second_result` is a group
+  row: its pixels are whatever the search returned, another group's name and avatar, and when the list holds one result
+  the box is empty, so `anchors.verify`'s pixel signature could never match it and the check reported
+  `MISMATCH second_result anchor_mismatch:second_result` on Ahmed's laptop while the other six controls read OK. It is
+  now verified the way the group row is: by shape (ink inside the same bounds `first_result` uses), plus the geometry
+  that makes it a row pitch at all (below `first_result`, same column, a plausible gap and height). An empty box at
+  check time is `OK second_result (no second row on screen ...)`, because the box is a geometry reference and never a
+  control that is clicked.
+- `calibrate --add second_result` reads the same verdict (`calibrate.second_row_verdict`), so the two paths cannot
+  disagree: a box over a solid fill, over the search field, off the screen or several rows down is refused by both.
+- Nothing about the run changed: the pitch rule, `add_control`'s other validations, the driver's use of the box and
+  every guard are untouched, and `first_result` still reports `MISMATCH` when its box is empty.
+- The build marker is `review-21`; the copy 20 marker test now pins the property and the exact string is pinned here.
+
+# 4.0.0 (review copy 20)
+- The top-up works on the calibration file Ahmed actually has. `add_control` checked completeness against every name
+  in `anchors.ITEMS`, and that tuple includes `chip` and `next_button`, which this UI does not have, so
+  `calibrate --add second_result` refused his own file with `calibration_incomplete:chip,next_button` while
+  `calibrate --check` reported that file clean. The check now uses `anchors.REQUIRED`, the six controls a run cannot
+  work without (share_button, share_dialog, search_field, first_result, caption_box, post_button); a missing optional
+  control is not an incompleteness. Every other validation is unchanged: an incomplete required set is still refused
+  with the missing names, a moved screen or Chrome window is still refused, and the new box is still validated before
+  anything is written.
+- The build marker is `review-20`; the copy 19 marker test now pins the property and the exact string is pinned here.
+
 # 4.0.0 (review copy 19)
 - A group name is read as a question, not as a control. `_read_text` passed the question to `Vision.ask` as the
   control's TARGET, and the row read answered with the question text itself, twice, with `match: true`; `row_guard`
