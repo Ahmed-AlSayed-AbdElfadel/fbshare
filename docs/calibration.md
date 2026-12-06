@@ -75,3 +75,10 @@ opens: `post_urls` in `config.json`. Two forms are accepted there, a reel as
 
 3.4.2 calibration is not reused: `anchors.load` refuses any file whose `version` is below 2. The 4.0.0 file also
 carries the screen and the Chrome window rectangle, which a 3.4.2 file never had.
+
+Copy 24: the Share button is the one control whose box is drawn over the reel's playing video, so its pixel signature
+can drift while the control itself stays exactly where it was calibrated. A run therefore accepts the bright-glyph
+match when the exact signature no longer matches: the cells that were bright when the box was recorded must still be
+bright in at least 90% of the same cells, and the bright count must stay between half and double the recorded count.
+That mask is derived from the anchor this file already stores, so an existing calibration needs no re-walk. Every other
+control is still checked by the exact signature, and a box with no glyph in it is refused as before.

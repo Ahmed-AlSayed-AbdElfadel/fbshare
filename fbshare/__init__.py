@@ -15,4 +15,4 @@ __version__ = version()
 
 # Copy 23: an install is confirmed by this marker plus the presence of tests/test_copy23.py, not by the version number,
 # which never changes inside 4.0.0.
-MARKER = "review-23"
+MARKER = "review-24"

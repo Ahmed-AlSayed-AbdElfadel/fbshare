@@ -208,18 +208,21 @@ class TTheCommand(unittest.TestCase):
 
 
 class TTheBuildIsReview23(unittest.TestCase):
-    def test_the_build_marker_is_the_exact_copy_string(self):
+    def test_the_build_marker_and_its_test_file(self):
+        """Copy 24 relaxes this to the property, exactly as copy 23 did to copy 22: the exact string of the current
+        build is pinned in that copy's own test, and every earlier copy keeps the property."""
         import fbshare
-        self.assertEqual(fbshare.MARKER, "review-23")
+        self.assertTrue(fbshare.MARKER.startswith("review-"), "the build marker is missing")
         self.assertTrue(os.path.exists(os.path.join(ROOT, "tests", "test_copy23.py")))
 
     def test_version_prints_the_marker(self):
         import contextlib
+        import fbshare
         from fbshare import main as M
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             M.cmd_version(None)
-        self.assertIn("build: review-23", buf.getvalue())
+        self.assertIn("build: " + fbshare.MARKER, buf.getvalue())
 
 
 if __name__ == "__main__":

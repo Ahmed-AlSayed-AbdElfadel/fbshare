@@ -76,8 +76,14 @@ class Browser:
         raise EnvError("chrome_window_missing")
 
     def open_url(self, url):
-        """Ctrl+L, type, Enter. Only an https Facebook host is typed into Chrome, and never a /groups/ page:
-        req 91 says the flow starts on the page's post, and the only route to a group is the share dialog's search."""
+        """Ctrl+T, Ctrl+L, type, Enter. Only an https Facebook host is typed into Chrome, and never a /groups/ page:
+        req 91 says the flow starts on the page's post, and the only route to a group is the share dialog's search.
+
+        Copy 24: a new tab first, and the keyboard focus is checked before a single character is typed. Ahmed's copy 23
+        log shows `ctrl+l` failing to take the address bar while a Facebook dialog held the focus, so the post URL was
+        typed into that dialog's search field and the group search then matched nothing. A new tab has its address bar
+        focused by Chrome itself, Escape first closes whatever dialog was open, and `address_bar_focused` refuses with
+        a named reason when the focus is provably still in the page instead of typing the URL into it."""
         ok, why = host_ok(url)
         if not ok:
             raise EnvError(why)
@@ -85,8 +91,19 @@ class Browser:
             raise EnvError("group_url_not_opened")
         g = self._pyautogui()
         self.focus()
+        for _ in range(2):                       # copy 24: no dialog or menu left open under the next keystroke
+            g.press("esc")
+            self.sleep(self.rng.uniform(0.1, 0.25))
+        g.hotkey("ctrl", "t")                   # a fresh tab: Chrome focuses its address bar, not the page
+        self.sleep(self.rng.uniform(0.4, 0.8))
         g.hotkey("ctrl", "l")
         self.sleep(self.rng.uniform(0.2, 0.5))
+        focused, cls = (True, "")
+        if self.mouse is not None and hasattr(self.mouse, "address_bar_focused"):
+            focused, cls = self.mouse.address_bar_focused()
+        self.log("focus_check", "address bar" if focused else "the page has the focus", cls=cls)
+        if not focused:
+            raise EnvError("address_bar_not_focused:" + (cls or "unknown"))
         g.hotkey("ctrl", "a")
         g.write(url, interval=self.rng.uniform(0.01, 0.03))
         self.sleep(self.rng.uniform(0.2, 0.5))

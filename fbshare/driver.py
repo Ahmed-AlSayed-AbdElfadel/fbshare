@@ -21,6 +21,12 @@ def _refuse_from_anchor(e):
     return guards.Refuse(e.why)
 
 
+# Copy 24: the controls that are drawn OVER the reel's playing video. Their box holds video pixels, so the exact
+# signature drifts while the control itself does not move. Only these may fall back to the bright-glyph check, and
+# `tests/test_copy24.py` pins that every other control still needs the exact match.
+VIDEO_CONTROLS = ("share_button",)
+
+
 # The stability check samples one screen, not the whole desktop (copy 16). It used to sample every calibrated box on
 # every screen, so on the post screen the dialog and composer boxes were compared against whatever the post page had at
 # those pixels: on a reel that is a playing video, the pixels change every frame, and `wait_loaded` stopped every group
@@ -238,7 +244,9 @@ class Driver:
     def _click_item(self, name, group, why="click"):
         """Anchor check, then a click on a random point inside the calibrated box. Returns the point.
         A content control (the group row) is checked by shape: its pixels are a different group's every run.
-        Copy 19: the check gets one more look before it refuses, and a refusal names the control."""
+        Copy 19: the check gets one more look before it refuses, and a refusal names the control.
+        Copy 24: a control drawn over playing video is checked by its bright glyph when the exact signature no longer
+        matches, because the video behind it moves while the control does not."""
         cal = self._calibration()
         img = self.screen.grab()
         size = img.size
@@ -246,7 +254,13 @@ class Driver:
         if not ok:
             raise guards.Refuse(reason)
         try:
-            box = anchors.verify_shape(cal, name, img) if name in anchors.CONTENT else anchors.verify(cal, name, img)
+            if name in anchors.CONTENT:
+                box = anchors.verify_shape(cal, name, img)
+            elif name in VIDEO_CONTROLS:
+                box, how, score = anchors.verify_glyph(cal, name, img)
+                self.log("anchor_glyph", name, group=gid_of(group), how=how, **score)
+            else:
+                box = anchors.verify(cal, name, img)
         except anchors.AnchorError as e:
             if not e.why.startswith("anchor_mismatch"):
                 raise _refuse_from_anchor(e)
@@ -254,29 +268,54 @@ class Driver:
         return self._click_box(box, name, group, why)
 
     def _anchor_retry(self, cal, name, group, why):
-        """Copy 19: one more look before refusing. A short pause, then, for a control that lives over playing video, a
-        pointer move that wakes its overlay, then a fresh grab and the same exact check. A hover is not a click and the
-        click still needs a full match, so nothing here is loosened: a control that is not provably there is not
-        clicked. Ahmed's copy 18 log: the same share_button box passed once and refused twice on one post."""
-        self.log("anchor_retry", name, group=gid_of(group), why=why)
-        self.sleep_between(0.8, 1.2)
+        """Copy 19, widened in copy 24: up to three looks before refusing, each with a pointer wake for a control that
+        lives over playing video, and the numbers of every look in the log.
+
+        Copy 19 gave one extra look. Ahmed's copy 23 log shows it losing twice on one post while the same box passed
+        in between, so the control was where it was calibrated and the pixels inside it had moved. Every look still
+        has to pass the same check before anything is clicked: nothing here is loosened, and a control that is not
+        provably there is not clicked. The score line says how far off each look was, so the next log distinguishes a
+        control that was not drawn from a picture that moved."""
         box = (cal.get("items") or {}).get(name, {}).get("box")
-        if name == "share_button" and box and hasattr(self.mouse, "hover_box"):
+        last = None
+        for attempt in (1, 2, 3):
+            self.log("anchor_retry", name, group=gid_of(group), why=why, attempt=attempt)
+            if attempt == 1:
+                self.sleep_between(0.8, 1.4)
+            else:
+                self.sleep_between(1.2, 2.0)
+            if box and hasattr(self.mouse, "wake_pointer"):
+                try:
+                    self.mouse.wake_pointer(tuple(box), self.rng, self.sleep)
+                except Exception:
+                    pass                               # a wake that fails leaves the retry exactly as it was
+            elif name in VIDEO_CONTROLS and box and hasattr(self.mouse, "hover_box"):
+                try:
+                    self.mouse.hover_box(tuple(box), self.rng, self.sleep)
+                except Exception:
+                    pass
+                self.sleep_between(0.5, 0.9)
+            img = self.screen.grab()
             try:
-                self.mouse.hover_box(tuple(box), self.rng, self.sleep)
-            except Exception:
-                pass                                   # a hover that fails leaves the retry exactly as it was
-            self.sleep_between(0.5, 0.9)
-        img = self.screen.grab()
-        try:
-            return anchors.verify_shape(cal, name, img) if name in anchors.CONTENT else anchors.verify(cal, name, img)
-        except anchors.AnchorError as e:
-            # Copy 19: the screen that refused, kept next to the group. A control that is dimmed or hidden over
-            # playing video is visible in this picture, which is the difference between "the anchor moved" and "the
-            # control was not drawn when it was looked at".
-            shot = self.shot(group, "anchor_refused")
-            self.log("anchor_refused", name, group=gid_of(group), why=e.why, shot=shot)
-            raise _refuse_from_anchor(e)
+                if name in anchors.CONTENT:
+                    return anchors.verify_shape(cal, name, img)
+                if name in VIDEO_CONTROLS:
+                    b, how, score = anchors.verify_glyph(cal, name, img)
+                    self.log("anchor_score", name, group=gid_of(group), attempt=attempt, how=how, **score)
+                    return b
+                return anchors.verify(cal, name, img)
+            except anchors.AnchorError as e:
+                last = e
+                if name in VIDEO_CONTROLS:
+                    self.log("anchor_score", name, group=gid_of(group), attempt=attempt, how="refused",
+                             **anchors.glyph_score(cal, name, img))
+                continue
+        # Copy 19: the screen that refused, kept next to the group. A control that is dimmed or hidden over
+        # playing video is visible in this picture, which is the difference between "the anchor moved" and "the
+        # control was not drawn when it was looked at".
+        shot = self.shot(group, "anchor_refused")
+        self.log("anchor_refused", name, group=gid_of(group), why=getattr(last, "why", why), shot=shot)
+        raise _refuse_from_anchor(last or anchors.AnchorError(why))
 
     def _click_box(self, box, control, group, why="click"):
         """A click on a random point inside a box that was already verified, either calibrated or derived from the
@@ -406,15 +445,61 @@ class Driver:
             boxes.append(box)
         return boxes
 
+    def _row_signature(self):
+        """The pixel signature of row 1, for the before/after comparison around the search (copy 24). No vision.
+        Evidence only: a calibration that cannot be read here is refused by the gate that follows, not by this read."""
+        try:
+            box = self._item_box("first_result")
+        except anchors.AnchorError:
+            return None
+        if not box:
+            return None
+        return imagelogic.signature(imagelogic.crop_work(self.screen.grab(), tuple(box)))
+
+    def _wait_for_rows(self, before, group, attempt):
+        """Copy 24: give the server-side filter a moment to replace the list, and record whether row 1 changed.
+        Cheap: pixel signatures, no vision. A list that does not change is a search the page never acted on."""
+        changed = False
+        for _ in range(4):
+            self.sleep_between(0.7, 1.1)
+            now = self._row_signature()
+            if before is None or now is None or not imagelogic.sig_close(before, now):
+                changed = True
+                break
+        self.log("search_rows", "row 1 before and after the search", group=gid_of(group), attempt=attempt,
+                 changed=changed)
+        return changed
+
+    def _type_group_name(self, group, name):
+        """Copy 24: type the planned name over whatever the field holds, and record whether the page acted on it.
+
+        Copy 23 typed and trusted: one paste, one fixed sleep, then the rows were read. Ahmed's log shows the list
+        still unfiltered 4 to 6 seconds later, so the paste landed nowhere and the run read the default list and
+        reported `target_not_in_list` about a search that never happened. The paste reports success the moment Ctrl+V
+        is sent, so that was silent.
+
+        What is fixed here is the paste itself (`winmouse.paste_text`: select all, paste, paste again, and hold the
+        clipboard until the page has had time to read it) and what is recorded here is whether the list changed. A
+        list that never changed is not turned into a new refusal: the row guard below still fails closed, and
+        `search_rows changed=false` stops the old reason from being misread as "the group is not in that list"."""
+        before = self._row_signature()
+        if hasattr(self.mouse, "key"):
+            self.mouse.key("ctrl+a")            # replace what is there, never append a second name to it
+        self.mouse.type_text(name)
+        self.log("search_typed", "group name typed", group=gid_of(group), want=name, chars=len(name))
+        return self._wait_for_rows(before, group, 1)
+
     def _step_select_group(self, group):
         """Req 152 (copy 10), copy 19: the group ROW decides which group is opened, never the search field.
         Every visible row is read twice, and the row that BOTH reads call the planned name is the row that is clicked.
         Facebook's search ranks other groups first for a long name, so the first row alone could never match; a list
-        where no visible row matches stops the group as `target_not_in_list`, and nothing is clicked."""
+        where no visible row matches stops the group as `target_not_in_list`, and nothing is clicked.
+
+        Copy 24: whether the page actually acted on the typed name is recorded before the rows are read, so an
+        unfiltered list can no longer be read as if it were the search result."""
         name = group.get("name") or ""
-        self.mouse.type_text(name)
-        self.log("type", "group_name", group=gid_of(group))
-        self.sleep_between(1.5, 2.5)
+        self.log("type", "group_name", group=gid_of(group), chars=len(name))
+        self._type_group_name(group, name)
         cal = self._calibration()
         img = self.screen.grab()
         ok, reason = anchors.geometry_ok(cal, img.size, self.screen.window_rect("facebook") if hasattr(self.screen, "window_rect") else None)

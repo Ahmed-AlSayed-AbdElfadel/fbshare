@@ -13,6 +13,10 @@ Three things must be true before step 10, because the calibration is drawn on on
   before touching any window when a page has no usable post link.
 - Chrome maximized on the laptop screen, WhatsApp and the terminal on the external screen. That is the arrangement the
   calibration is made in, and a run refuses instead of clicking if the Chrome window moves (`chrome_window_moved`).
+- Chrome stays signed in to the account that can share, and nothing else has to be open: the run presses Escape, opens
+  its own tab and types the post link into that tab's address bar, so a dialog or a half-typed search box left open in
+  another tab cannot swallow the link. If the address bar still does not take the focus, the group stops with
+  `REFUSED: address_bar_not_focused:<window class>` and no URL is typed anywhere.
 - The external monitor stays plugged in at the same resolution and scale. The recorded screen size is the whole virtual
   desktop (all monitors), so unplugging it or changing its resolution or scaling makes the run refuse with
   `screen_size_changed` until you recalibrate.
@@ -107,6 +111,11 @@ Three things must be true before step 10, because the calibration is drawn on on
     `rows` (how many rows were read), one `row_check` per row read twice, and `row_click` for the row that was
     clicked. A row read that came back as the question itself shows as `read_unusable`, and a group whose list holds
     none of the planned name stops as `target_not_in_list` with nothing clicked.
+    Two lines say whether the search itself worked: `search_typed` carries the name that was typed, and
+    `search_rows changed=true` means the list under it actually changed. `search_rows changed=false` means Facebook
+    never acted on the typing, so `target_not_in_list` on that group is about a list that was never filtered, not about
+    a missing group. `anchor_score` appears when the Share button did not match: `diff` is how many of the 256 cells
+    moved, and `how=glyph` means the button was found by its bright glyph because the video behind it had changed.
 17. Open `dryrun_shots\<today>\` and look at the screenshots: every click must have landed on the right control.
 18. `py -m fbshare.main dry-windows --count 10 --groups 3`
     Expect a JSON line starting `{"count": 10, "planned": 10, "stopped_early": null, ...}` and a table at
@@ -126,6 +135,8 @@ Three things must be true before step 10, because the calibration is drawn on on
 | `REFUSED: drawn_on_required` | `--set-kind` was called without saying which kind the boxes were drawn on | add `--drawn-on <the kind you calibrated on>` |
 | `REFUSED: drawn_on_mismatch:normal!=reel` | the kind you asked for differs from the kind you said the boxes were drawn on | relabel only when the boxes really were drawn on that kind, otherwise run the walk again with `--kind` |
 | `REFUSED: one_at_a_time` | two of `--check`, `--add`, `--set-kind` in one command | run them one at a time |
+| `REFUSED: address_bar_not_focused:<class>` | Chrome's page holds the keyboard focus instead of its address bar, so the post link would be typed into the page | click once on Chrome's address bar, close any Facebook dialog, repeat the run. Send Main the class name if it repeats |
+| `search_rows changed=false` in the log | the typed group name never reached the search field, or Facebook never acted on it | send Main the log line; the group stopped without clicking anything |
 | `caption_missing:<page>` | that page has no caption in config.json | add one string for that page, repeat step 13 |
 | `post_kind_mismatch` | the post on screen is not the configured kind | fix `post_kind`, or recalibrate with the right `--kind` |
 | `three_failures`, `verification_or_restriction`, `session_expired` | the session stopped itself | stop, send Main the summary line |

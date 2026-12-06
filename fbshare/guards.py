@@ -64,6 +64,20 @@ def shares_something(text, target_name):
     return bool(t & s)
 
 
+def field_has_name(field_text, target_name):
+    """Copy 24: does the search field hold the planned name, or most of it? A field that is empty, or that holds
+    something else (a link, another group's name), is not a field the rows can be read from.
+
+    The test is containment of the whole name, or a read that is at least 60% of the name and sits inside it, so a
+    truncated read of a long Arabic name still counts while a link or a different group never does."""
+    f, n = norm(field_text), norm(target_name)
+    if not f or not n:
+        return False
+    if f == n or n in f:
+        return True
+    return len(f) >= max(4, int(len(n) * 0.6)) and f in n
+
+
 def stable(region_a, region_b):
     """Req 155/156: compare ONLY the work-area signature (share dialog + target); video areas are excluded by the caller.
     Inputs are hashes (or any equal-comparable signature) of the work-area crop in two shots 1-2 s apart."""

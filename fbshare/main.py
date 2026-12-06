@@ -300,7 +300,8 @@ def cmd_run(args):
         return 2
 
     from . import browser as browsermod, winmouse as mousemod
-    br = browsermod.Browser(mouse=mousemod, screen=capture, rng=rng)
+    br = browsermod.Browser(mouse=mousemod, screen=capture, rng=rng,
+                            log=lambda step, note="", **kw: on_event(dict(step=step, note=note, **kw)))
     d = driver.Driver(root, cfg, mode, order=order, vision=vision, store=None, log=on_event,
                       run_id=os.path.basename(log_path), rng=rng, browser=br)
     d.log("start", "dry" if mode != "live" else "live", version=pkg_version())

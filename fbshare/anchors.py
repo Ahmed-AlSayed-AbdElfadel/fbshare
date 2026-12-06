@@ -102,6 +102,52 @@ def verify(data, name, img):
     return box
 
 
+def _inner(box):
+    x1, y1, x2, y2 = [int(v) for v in box]
+    return (x1 + 6, y1 + 6, max(x1 + 10, x2 - 6), max(y1 + 10, y2 - 6))
+
+
+def glyph_score(data, name, img):
+    """Copy 24: the same comparison `verify` makes, as numbers instead of a refusal, plus what the bright-glyph
+    comparison would say. Recorded on every look at a control that lives over playing video, so a refusal carries
+    evidence of how far off the pixels were instead of only the word `anchor_mismatch`."""
+    it = (data.get("items") or {}).get(name) or {}
+    box, anchor = it.get("box"), it.get("anchor")
+    if not box or not anchor or not box_ok(box, img.size):
+        return {"diff": None, "kept": None, "stored": None, "now": None, "glyph_ok": None}
+    crop = imagelogic.crop_work(img, _inner(box))
+    stored = bytes.fromhex(anchor)
+    diff = imagelogic.sig_diff(stored, imagelogic.signature(crop))
+    ok, kept, sc, nc = imagelogic.glyph_ok(imagelogic.glyph_from_sig(stored), imagelogic.glyph_grid(crop))
+    return {"diff": diff, "kept": kept, "stored": sc, "now": nc, "glyph_ok": ok}
+
+
+def verify_glyph(data, name, img):
+    """Copy 24: the exact check first, and only if it refuses, a bright-glyph check for a control drawn over playing
+    video (the reel's share button). Returns (box, how, score) with how in ("exact", "glyph").
+
+    Why this exists: the anchor is a 16x16 grayscale signature of the box's inner area, and a reel's share button is
+    drawn over the video itself, so a moved or differently lit frame shifts far more than the 6 cells `sig_close`
+    allows and a control that never moved is refused. The glyph rule asks the question that actually matters: are the
+    cells that were bright in the calibration still bright, in the same place, and is the region still a glyph rather
+    than one bright field. It never accepts a dark or an empty region, and it is used for this one control only."""
+    it = (data.get("items") or {}).get(name)
+    if not it:
+        raise AnchorError("item_not_calibrated:" + name)
+    box = it["box"]
+    if not box_ok(box, img.size):
+        raise AnchorError("box_out_of_screen")
+    score = glyph_score(data, name, img)
+    if imagelogic.sig_close(bytes.fromhex(it["anchor"]), imagelogic.signature(imagelogic.crop_work(img, _inner(box)))):
+        return box, "exact", score
+    ok, kept, sc, nc = imagelogic.glyph_ok(imagelogic.glyph_from_sig(bytes.fromhex(it["anchor"])),
+                                          imagelogic.glyph_grid(imagelogic.crop_work(img, _inner(box))))
+    if ok:
+        return box, "glyph", score
+    raise AnchorError("anchor_mismatch:%s (diff %s/256, glyph %s of %s, now %s)"
+                      % (name, score["diff"], kept, sc, nc))
+
+
 def verify_shape(data, name, img):
     """Req 148 for a content control (copy 13): the same refusal, decided on what must hold for ANY group.
 

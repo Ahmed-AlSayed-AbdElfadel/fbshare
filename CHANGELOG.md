@@ -1,3 +1,28 @@
+# 4.0.0 (review copy 24)
+- The post URL was typed into the group search field. Ahmed's copy 23 log: `ctrl+l` did not take the address bar while a
+  Facebook dialog held the focus, so `browser.open_url`'s keystrokes went into that dialog's search field and the group
+  search then matched nothing. `open_url` now presses Escape twice, opens a fresh tab (`ctrl+t`, whose address bar
+  Chrome focuses itself), asks Windows which window holds the keyboard focus, and refuses
+  `address_bar_not_focused:<class>` instead of typing the URL into whatever the page has focused. An unreadable or
+  unfamiliar window class is not treated as evidence that the page has the focus.
+- The group search was typed and trusted. Ahmed's log shows the list still unfiltered four to six seconds after the
+  paste, so the run read Facebook's default list and reported `target_not_in_list` about a search that never happened.
+  `winmouse.paste_text` now selects all and pastes twice with the text still on the clipboard, and waits longer before
+  restoring the owner's clipboard, because the page reads the clipboard on its own schedule. Every group logs
+  `search_typed` (the planned name and its length) and `search_rows changed=` (whether row 1's pixels changed), so the
+  old reason can never be read as "the group is not in that list" again. No refusal reason was added or renamed.
+- The Share button lives over playing video. The exact anchor refused twice on one post while the same box passed in
+  between, so the control was there and the pixels inside it had moved: the anchor is a 16x16 grayscale signature of
+  the box's inner area, which holds the video behind the glyph. `_anchor_retry` now gets three looks with a pointer
+  wake over the reel, and every look logs `anchor_score` (differing cells out of 256, plus the glyph numbers).
+- The one assertion that moved, for `share_button` only: `anchors.verify_glyph` accepts a bright-glyph match when the
+  exact signature no longer matches, meaning the cells that were bright in the stored anchor must still be bright in
+  at least 90% of the same cells, with the bright count within half to double. The mask is derived from the anchor the
+  calibration already stored, so no re-calibration is needed. What compensates it: the click is still refused on a
+  blank region, the very next step needs `search_field`'s exact anchor before anything is typed, and the Post button
+  is a separate control behind the order gate. Every other control still needs the exact match, pinned by test.
+- The build marker is `review-24`; the copy 23 marker test now pins the property and the exact string is pinned here.
+
 # 4.0.0 (review copy 23)
 - `calibrate --set-kind <kind> --drawn-on <kind>` relabels the post kind of a calibration that already exists, for the
   case Ahmed hit tonight: his walk ran without `--kind`, so the file says `normal` while the target post is a reel, and

@@ -96,6 +96,25 @@ def hover_box(box, rng=None, sleep=time.sleep):
     return (cx, cy)
 
 
+def wake_pointer(box, rng=None, sleep=time.sleep):
+    """Copy 24: a pointer move that wakes a control rail drawn over playing video. It goes to the middle of the
+    main screen (over the reel itself, never a control) and then into the box. Nothing is pressed and nothing is
+    clicked: this only gives the page the movement it waits for before it draws its controls again."""
+    try:
+        import pyautogui
+    except ImportError:
+        raise EnvError("pyautogui_missing")
+    rng = rng or random.Random()
+    x1, y1, x2, y2 = [int(v) for v in box]
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    w, h = main_screen_size()
+    pyautogui.moveTo(w // 2, h // 2, duration=rng.uniform(0.2, 0.4))
+    sleep(rng.uniform(0.2, 0.4))
+    pyautogui.moveTo(cx + rng.choice((-3, 3)), cy + rng.choice((-3, 3)), duration=rng.uniform(0.2, 0.4))
+    sleep(rng.uniform(0.2, 0.4))
+    return (cx, cy)
+
+
 def in_corner(margin=3, size=None):
     """Req 145: a fast move to a corner of the MAIN screen is the emergency stop."""
     x, y = pos()
@@ -118,6 +137,69 @@ def key(name, sleep=time.sleep):
 
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
+
+
+# Copy 24: which window holds the keyboard focus. Chrome draws its page in a child window of its own class, and the
+# address bar in another, so the class name says whether a keystroke will land in the address bar or in whatever input
+# the page has focused. Ahmed's copy 23 log: `ctrl+l` did not take the address bar while a Facebook dialog was open,
+# and the post URL was typed into the dialog's search field.
+PAGE_CLASSES = ("chrome_renderwidgethosthwnd", "intermediate d3d window", "chrome_systemdialog")
+OMNIBOX_HINTS = ("omnibox", "omniboxview")
+
+
+class _GUITHREADINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("flags", ctypes.c_uint32),
+                ("hwndActive", ctypes.c_void_p), ("hwndFocus", ctypes.c_void_p),
+                ("hwndCapture", ctypes.c_void_p), ("hwndMenuOwner", ctypes.c_void_p),
+                ("hwndMoveSize", ctypes.c_void_p), ("hwndCaret", ctypes.c_void_p),
+                ("rcCaret", ctypes.c_long * 4)]
+
+
+def focused_class(api=None):
+    """Class name of the window that holds the keyboard focus, or "" when it cannot be read (copy 24).
+    Every Win32 signature is declared, so a 64-bit handle is never truncated (the copy 17 clipboard lesson)."""
+    import ctypes
+    from ctypes import wintypes
+    try:
+        u = api or _user32()
+        try:
+            _decl(u.GetForegroundWindow, [], wintypes.HWND)
+            _decl(u.GetWindowThreadProcessId, [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD)
+            _decl(u.GetGUIThreadInfo, [wintypes.DWORD, ctypes.POINTER(_GUITHREADINFO)], wintypes.BOOL)
+            _decl(u.GetClassNameW, [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int)
+        except Exception:
+            pass          # a stand-in for the API (a test's fake) declares its own signatures
+        hwnd = u.GetForegroundWindow()
+        if not hwnd:
+            return ""
+        tid = u.GetWindowThreadProcessId(hwnd, None)
+        gti = _GUITHREADINFO()
+        gti.cbSize = ctypes.sizeof(_GUITHREADINFO)
+        if not u.GetGUIThreadInfo(tid, ctypes.byref(gti)):
+            return ""
+        h = gti.hwndFocus or gti.hwndActive
+        if not h:
+            return ""
+        buf = ctypes.create_unicode_buffer(256)
+        u.GetClassNameW(h, buf, 256)
+        return buf.value
+    except Exception:
+        return ""
+
+
+def address_bar_focused(api=None):
+    """(ok, class_name): is the keyboard focus in Chrome's address bar rather than in the page? (copy 24)
+
+    True when the class says omnibox. False when it says the page's render window, which is the failure Ahmed's log
+    shows. An unreadable or unfamiliar class name answers True: the check exists to catch the page having the focus,
+    and an unknown class is not evidence of that."""
+    cls = focused_class(api)
+    low = (cls or "").lower()
+    if any(h in low for h in OMNIBOX_HINTS):
+        return True, cls
+    if any(p in low for p in PAGE_CLASSES):
+        return False, cls
+    return True, cls
 
 
 def _decl(fn, argtypes, restype):
@@ -238,7 +320,14 @@ def clipboard_roundtrip(samples=None, api=None, restore=True):
 
 def paste_text(text, rng=None, sleep=time.sleep, attempts=3):
     """Clipboard paste (Ctrl+V), then the owner's own clipboard is restored. A clipboard another program is holding
-    open is retried a couple of times (`clipboard_busy`) before it is treated as a failure."""
+    open is retried a couple of times (`clipboard_busy`) before it is treated as a failure.
+
+    Copy 24: select all first, and paste twice with the text still on the clipboard. Ahmed's copy 23 log shows a paste
+    that left the group search field empty while the same run typed elsewhere, so the keystroke is not reliable on
+    this laptop. A second Ctrl+A + Ctrl+V costs nothing when the first one landed, because the same text replaces
+    itself, and it recovers when the first one did not. The restore also waits longer: the page reads the clipboard on
+    its own schedule, and putting the owner's text back a quarter of a second after the keystroke is how a paste can
+    arrive empty."""
     try:
         import pyautogui
     except ImportError:
@@ -254,8 +343,11 @@ def paste_text(text, rng=None, sleep=time.sleep, attempts=3):
                 raise
             sleep(0.2)
     sleep(rng.uniform(0.15, 0.35))
-    pyautogui.hotkey("ctrl", "v")
-    sleep(rng.uniform(0.25, 0.6))
+    for i in (1, 2):
+        pyautogui.hotkey("ctrl", "a")
+        sleep(rng.uniform(0.05, 0.15))
+        pyautogui.hotkey("ctrl", "v")
+        sleep(rng.uniform(0.25, 0.45) if i == 1 else rng.uniform(0.8, 1.2))
     if before is not None:
         try:
             set_clipboard(before)
