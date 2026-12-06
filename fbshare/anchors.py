@@ -94,9 +94,10 @@ def verify(data, name, img):
 def verify_shape(data, name, img):
     """Req 148 for a content control (copy 13): the same refusal, decided on what must hold for ANY group.
 
-    The calibrated box must still be on this screen and it must hold a rendered row: ink spread across the box,
-    with more than one column height, rather than an empty list area, a white gap or one flat block. Which group the
-    row belongs to is not decided here: `guards.row_guard` does that on two vision reads before the click."""
+    The calibrated box must still be on this screen and it must hold something: the only numbers are an ink floor
+    (0.005, a seventh of the sparsest real row measured on the laptop) and an ink ceiling (0.98, one solid fill).
+    This is a blank detector, never a richness or identity test: a short group name in a wide row passes it, and
+    which group the row belongs to is `guards.row_guard`'s two reads before the click."""
     it = (data.get("items") or {}).get(name)
     if not it:
         raise AnchorError("item_not_calibrated:" + name)
@@ -105,7 +106,7 @@ def verify_shape(data, name, img):
         raise AnchorError("box_out_of_screen")
     x1, y1, x2, y2 = box
     ink, span, levels = imagelogic.row_shape(imagelogic.crop_work(img, (x1, y1, x2, y2)))
-    if not (imagelogic.ROW_INK_MIN <= ink <= imagelogic.ROW_INK_MAX) or span < imagelogic.ROW_SPAN_MIN or levels < 2:
+    if not (imagelogic.ROW_INK_MIN <= ink <= imagelogic.ROW_INK_MAX):
         raise AnchorError("row_not_rendered:%s (ink %.3f, span %.2f, levels %d)" % (name, ink, span, levels))
     return box
 

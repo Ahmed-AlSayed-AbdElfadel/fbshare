@@ -27,6 +27,7 @@ FLAT = "__flat__"
 SPINNER = "__spinner__"        # a loading state: ink and column structure, no name to read
 CLIPPED = "__clipped__"        # a row cut off by the edge of the list: only its bottom sliver is in the box
 LABEL = "__label__"            # something else in the box: a message, not a row
+SPARSE = "__sparse__"          # a short group name in a wide row: ink 0.036, span 0.24, the laptop measured 0.037 / 0.23
 NAME_A = "شنطة تجريبية"
 NAME_B = "شنطة تانية"
 POST_MYBAG = "https://www.facebook.com/mybag/posts/1234567890"
@@ -54,6 +55,9 @@ def shot(row_key, static_key="cal"):
     elif row_key == CLIPPED:
         d.rectangle((55, 88, 85, 98), fill=(40, 70, 160))                        # only the bottom sliver of a row
         d.rectangle((92, 89, 145, 97), fill=(25, 25, 25))
+    elif row_key == SPARSE:
+        d.rectangle((55, 60, 66, 71), fill=(60, 60, 60))                         # a small avatar
+        d.rectangle((74, 64, 85, 66), fill=(25, 25, 25))                         # a short name, the rest of the row empty
     elif row_key == LABEL:
         d.rectangle((55, 60, 145, 90), fill=(120, 120, 120))                     # a message block
         for x in range(62, 138, 16):
@@ -155,27 +159,29 @@ def group(gid, page, name):
 
 
 class TRowShape(unittest.TestCase):
-    def test_a_rendered_row_has_ink_spread_across_it_and_more_than_one_column_height(self):
+    def test_a_rendered_row_holds_ink(self):
         ink, span, levels = imagelogic.row_shape(shot(NAME_A).crop(ROW_BOX))
         self.assertGreaterEqual(ink, imagelogic.ROW_INK_MIN)
         self.assertLessEqual(ink, imagelogic.ROW_INK_MAX)
-        self.assertGreaterEqual(span, imagelogic.ROW_SPAN_MIN)
-        self.assertGreaterEqual(levels, 2)
 
-    def test_two_names_are_both_rendered_rows_although_their_pixels_differ(self):
+    def test_two_names_are_both_accepted_although_their_pixels_differ(self):
         a, b = shot(NAME_A).crop(ROW_BOX), shot(NAME_B).crop(ROW_BOX)
         self.assertNotEqual(a.tobytes(), b.tobytes(), "the two rows look the same: the test proves nothing")
         for im in (a, b):
-            ink, span, levels = imagelogic.row_shape(im)
+            ink, _span, _levels = imagelogic.row_shape(im)
             self.assertGreaterEqual(ink, imagelogic.ROW_INK_MIN)
-            self.assertGreaterEqual(span, imagelogic.ROW_SPAN_MIN)
-            self.assertGreaterEqual(levels, 2)
+            self.assertLessEqual(ink, imagelogic.ROW_INK_MAX)
+
+    def test_a_sparse_row_is_as_sparse_as_the_laptop_measured(self):
+        ink, span, levels = imagelogic.row_shape(shot(SPARSE).crop(ROW_BOX))
+        self.assertLess(ink, 0.05)
+        self.assertLess(span, 0.30)
+        self.assertGreaterEqual(ink, imagelogic.ROW_INK_MIN * 4)       # a real row, well clear of the floor
 
     def test_an_empty_area_and_one_flat_block_are_not_rows(self):
         for im in (shot("").crop(ROW_BOX), shot(FLAT).crop(ROW_BOX)):
             ink, span, levels = imagelogic.row_shape(im)
-            self.assertFalse(imagelogic.ROW_INK_MIN <= ink <= imagelogic.ROW_INK_MAX
-                             and span >= imagelogic.ROW_SPAN_MIN and levels >= 2, (ink, span, levels))
+            self.assertFalse(imagelogic.ROW_INK_MIN <= ink <= imagelogic.ROW_INK_MAX, (ink, span, levels))
 
     def test_only_the_group_row_is_a_content_control(self):
         self.assertEqual(anchors.CONTENT, ("first_result",))
@@ -347,44 +353,47 @@ class TTheShapeGateFailsClosedOnNumbers(unittest.TestCase):
         draw(ImageDraw.Draw(im))
         return im
 
-    def test_the_thresholds_are_the_documented_numbers(self):
-        self.assertEqual((imagelogic.ROW_INK_MIN, imagelogic.ROW_INK_MAX, imagelogic.ROW_SPAN_MIN), (0.01, 0.98, 0.35))
+    def test_the_numbers_are_the_documented_ones(self):
+        self.assertEqual((imagelogic.ROW_INK_MIN, imagelogic.ROW_INK_MAX), (0.005, 0.98))
 
     def test_below_the_ink_floor_is_refused(self):
         def dots(d):
-            for x in range(40):                                                    # 40 dark pixels over 40 columns
+            for x in range(2):                                                     # two stray pixels: ink 0.0004
                 d.point((x, 0), fill=(0, 0, 0))
-        im = self.crop(dots)                                                       # ink 0.008, span 0.40, 2 levels
+        im = self.crop(dots)
         ink, span, levels = imagelogic.row_shape(im)
         self.assertLess(ink, imagelogic.ROW_INK_MIN)
-        self.assertGreaterEqual(span, imagelogic.ROW_SPAN_MIN)                     # only the ink floor can refuse it
-        self.assertGreaterEqual(levels, 2)
         with self.assertRaises(anchors.AnchorError) as c:
             self.gate(im)
         self.assertTrue(c.exception.why.startswith("row_not_rendered"), c.exception.why)
 
-    def test_below_the_span_floor_is_refused(self):
-        im = self.crop(lambda d: d.rectangle((0, 0, 29, 49), fill=(30, 30, 30)))    # ink 0.30, span 0.30, 2 levels
-        ink, span, levels = imagelogic.row_shape(im)
+    def test_a_single_short_glyph_clears_the_floor(self):
+        im = self.crop(lambda d: d.rectangle((0, 0, 9, 4), fill=(30, 30, 30)))      # ink 0.008, one small glyph
+        ink, _span, _levels = imagelogic.row_shape(im)
         self.assertGreaterEqual(ink, imagelogic.ROW_INK_MIN)
-        self.assertLess(span, imagelogic.ROW_SPAN_MIN)
-        self.assertGreaterEqual(levels, 2)                                        # only the span floor can refuse it
+        self.assertEqual(self.gate(im), [0, 0, 100, 50])
+
+    def test_one_solid_fill_is_refused(self):
+        im = self.crop(lambda d: d.rectangle((0, 0, 99, 49), fill=(30, 30, 30)))    # ink 1.0: a scrim, not a row
         with self.assertRaises(anchors.AnchorError) as c:
             self.gate(im)
         self.assertTrue(c.exception.why.startswith("row_not_rendered"), c.exception.why)
 
-    def test_one_column_height_is_refused(self):
-        im = self.crop(lambda d: d.rectangle((0, 0, 99, 1), fill=(30, 30, 30)))    # ink 0.04, span 1.0, one height
-        ink, span, levels = imagelogic.row_shape(im)
-        self.assertGreaterEqual(ink, imagelogic.ROW_INK_MIN)
-        self.assertGreaterEqual(span, imagelogic.ROW_SPAN_MIN)
-        self.assertEqual(levels, 1)                                               # only the height rule can refuse it
-        with self.assertRaises(anchors.AnchorError) as c:
-            self.gate(im)
-        self.assertTrue(c.exception.why.startswith("row_not_rendered"), c.exception.why)
-
-    def test_a_rendered_row_at_the_same_thresholds_passes(self):
+    def test_a_rendered_row_passes(self):
         self.assertEqual(self.gate(shot(NAME_A), ROW_BOX), list(ROW_BOX))
+
+
+class TASparseRowIsAValidRow(unittest.TestCase):
+    """The laptop measured a valid row at ink 0.037 and span 0.23: a short group name in a wide row. The copy 13 gate
+    refused it on a 0.35 span floor, so it was name-dependent again. Copy 14 passes it, and the two reads accept it."""
+
+    def test_the_gate_passes_a_sparse_row_and_the_reads_accept_it(self):
+        dr, state, screen, clicks, asks, root = build(rows={NAME_A: SPARSE}, reads={SPARSE: NAME_A})
+        cal = anchors.load(os.path.join(root, "calibration.json"))
+        self.assertEqual(anchors.verify_shape(cal, "first_result", shot(SPARSE)), list(ROW_BOX))
+        dr._step_select_group(group("1000001", "mybag", NAME_A))
+        self.assertIn(ROW_BOX, clicks, "a valid sparse row was not clicked")
+        self.assertTrue([a for a in asks if "FIRST row" in a], "the row was never read")
 
 
 class TWhatTheShapeGateCannotSee(unittest.TestCase):

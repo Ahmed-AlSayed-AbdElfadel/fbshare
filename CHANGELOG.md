@@ -1,3 +1,11 @@
+# 4.0.0 (review copy 14)
+- The shape gate is a blank detector and nothing else. Ahmed's laptop measured a valid row at ink 0.037 and span 0.23
+  (a short group name in a wide row) and the copy 13 gate refused it on a 0.35 span floor, so the gate was
+  name-dependent again. The span floor and the column-height rule are gone; only ink decides, between 0.005 and 0.98.
+  0.005 is a seventh of the sparsest real row measured, and 0.98 only trips one solid fill. `row_shape` still returns
+  span and levels, and the log line still records them, as evidence for the next diagnosis.
+- A sparse row is now a named fixture: gate passes, both reads accept it, the row is clicked.
+
 # 4.0.0 (review copy 13)
 - The first group row is verified without its pixels. Its signature could only ever match the one group that was on
   screen at calibration time, so every other group refused `anchor_mismatch` before the click, and three of those end
